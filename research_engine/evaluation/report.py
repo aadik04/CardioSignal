@@ -1,0 +1,226 @@
+"""Evaluation of one processed signal against whatever ground truth legitimately exists."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from ..core import FloatArray, IntArray, InvalidParameterError, UnknownComponentError
+from .metrics import METRICS, DcMode, error_signal, waveform_metrics
+from .qrs import DEFAULT_TOLERANCE_MS, compare_beats, detect_qrs
+from .spectral import mean_coherence, power_spectral_density
+
+#: What the reference is, which determines what a reconstruction error means.
+ReferenceKind = Literal[
+    "synthetic_clean", "original_before_added_noise", "paired_recording", "none"
+]
+
+REFERENCE_EXPLANATIONS: dict[str, str] = {
+    "synthetic_clean": "The clean signal is known exactly because it was generated.",
+    "original_before_added_noise":
+        "The reference is the recording before noise was added. It may contain noise of its own, "
+        "and removing that noise counts as error.",
+    "paired_recording":
+        "The reference is a separate recording declared to be the clean counterpart.",
+    "none": "No clean reference exists. Reconstruction errors cannot be computed; only "
+            "beat detection against annotations and proxy quality indicators are available.",
+}
+
+QRS_HALF_WINDOW_S = 0.05
+SPECTRAL_BAND_HZ = (0.5, 40.0)
+BANDS_HZ: tuple[tuple[str, float, float | None], ...] = (
+    ("Baseline (0-0.5 Hz)", 0.0, 0.5),
+    ("P and T waves (0.5-5 Hz)", 0.5, 5.0),
+    ("QRS (5-15 Hz)", 5.0, 15.0),
+    ("QRS detail (15-40 Hz)", 15.0, 40.0),
+    ("Above 40 Hz", 40.0, None),
+)
+
+
+class EvaluationConfig(BaseModel):
+    """Conventions applied identically to every method in a comparison."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dc_mode: DcMode = "remove_mean"
+    #: Time removed from each end before any metric is computed.
+    edge_exclusion_s: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    metrics: list[str] | None = None
+    qrs_tolerance_ms: float = Field(default=DEFAULT_TOLERANCE_MS, gt=0, le=500)
+
+    @field_validator("metrics")
+    @classmethod
+    def _known(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None:
+            if not value:
+                raise ValueError("select at least one metric")
+            unknown = sorted(set(value) - set(METRICS))
+            if unknown:
+                raise UnknownComponentError(f"Unknown metrics: {', '.join(unknown)}")
+        return value
+
+
+@dataclass
+class EvaluationReport:
+    #: Metric id to value. ``None`` means not computed; ``unavailable`` says why.
+    values: dict[str, float | None]
+    unavailable: dict[str, str]
+    reference_kind: ReferenceKind
+    window_s: tuple[float, float]
+    beat_counts: dict[str, int] | None
+    band_powers: list[dict[str, Any]]
+
+
+def evaluation_window(n: int, fs: float, edge_exclusion_s: float) -> tuple[int, int]:
+    """Half-open sample range left after dropping both edges. At least one second remains."""
+    edge = round(edge_exclusion_s * fs)
+    if n - 2 * edge < max(8, round(fs)):
+        raise InvalidParameterError(
+            f"Excluding {edge_exclusion_s:g} s at each end of a {n / fs:g} s segment leaves less "
+            "than one second to evaluate."
+        )
+    return edge, n - edge
+
+
+def evaluate(
+    test: FloatArray,
+    fs: float,
+    *,
+    reference: FloatArray | None,
+    reference_kind: ReferenceKind,
+    beats: IntArray | None,
+    config: EvaluationConfig | None = None,
+) -> EvaluationReport:
+    """Compute every requested metric that the available ground truth permits."""
+    config = config or EvaluationConfig()
+    if (reference is None) != (reference_kind == "none"):
+        raise InvalidParameterError("The reference signal and its declared kind disagree.")
+    i0, i1 = evaluation_window(test.size, fs, config.edge_exclusion_s)
+    values: dict[str, float | None] = {}
+    unavailable: dict[str, str] = {}
+    test_window = test[i0:i1]
+    selected = list(config.metrics) if config.metrics is not None else list(METRICS)
+    has_beats = beats is not None and bool(np.any((beats >= i0) & (beats < i1)))
+
+    def wanted(*names: str) -> bool:
+        return any(name in selected for name in names)
+
+    if reference is not None:
+        ref_window = reference[i0:i1]
+        values |= waveform_metrics(ref_window, test_window, fs, config.dc_mode)
+        if values["snr_db"] is None:
+            unavailable["snr_db"] = "The error is zero, so the SNR is infinite."
+        if values["pearson_r"] is None:
+            unavailable["pearson_r"] = "The output is constant, so correlation is undefined."
+        if wanted("log_spectral_distance_db", "coherence"):
+            _spectral_metrics(ref_window, test_window, fs, values, unavailable)
+        if has_beats and wanted("qrs_rmse", "non_qrs_rmse", "qrs_amplitude_error_percent"):
+            assert beats is not None
+            _qrs_shape_metrics(ref_window, test_window, fs, beats - i0, config, values)
+
+    counts: dict[str, int] | None = None
+    if has_beats and wanted("qrs_sensitivity", "qrs_ppv", "qrs_f1", "qrs_timing_mae_ms",
+                            "qrs_timing_bias_ms"):
+        assert beats is not None
+        comparison = compare_beats(beats, detect_qrs(test, fs), fs,
+                                   tolerance_ms=config.qrs_tolerance_ms, window=(i0, i1))
+        counts = {
+            "true_positives": comparison.true_positives,
+            "false_negatives": comparison.false_negatives,
+            "false_positives": comparison.false_positives,
+        }
+        values |= {
+            "qrs_sensitivity": comparison.sensitivity,
+            "qrs_ppv": comparison.positive_predictive_value,
+            "qrs_f1": comparison.f1,
+            "qrs_timing_mae_ms": comparison.mean_absolute_timing_error_ms,
+            "qrs_timing_bias_ms": comparison.mean_timing_error_ms,
+        }
+        for name in ("qrs_ppv", "qrs_timing_mae_ms", "qrs_timing_bias_ms"):
+            if values[name] is None:
+                unavailable[name] = "No beat was detected."
+
+    result: dict[str, float | None] = {}
+    reasons: dict[str, str] = {}
+    for name in selected:
+        value = values.get(name)
+        result[name] = value
+        if value is None:
+            reasons[name] = unavailable.get(name) or _missing_reason(
+                name, reference is not None, has_beats
+            )
+    bands = band_table(test_window, reference[i0:i1] if reference is not None else None, fs)
+    return EvaluationReport(result, reasons, reference_kind, (i0 / fs, i1 / fs), counts, bands)
+
+
+def _missing_reason(name: str, has_reference: bool, has_beats: bool) -> str:
+    needs = METRICS[name].requires
+    if "reference" in needs and not has_reference:
+        return "Requires a clean reference signal, which does not exist for this recording."
+    if "beats" in needs and not has_beats:
+        return "Requires beat annotations inside the evaluation window."
+    return "Undefined for this signal."
+
+
+def _spectral_metrics(reference, test, fs, values, unavailable) -> None:
+    low, high = SPECTRAL_BAND_HZ
+    high = min(high, 0.95 * fs / 2)
+    a, b = power_spectral_density(reference, fs), power_spectral_density(test, fs)
+    mask = (a.frequencies >= low) & (a.frequencies <= high)
+    if np.any(a.values[mask] <= 0) or np.any(b.values[mask] <= 0) or not mask.any():
+        values["log_spectral_distance_db"] = None
+        unavailable["log_spectral_distance_db"] = "A spectrum has zero power inside the band."
+    else:
+        difference = 10 * np.log10(a.values[mask] / b.values[mask])
+        values["log_spectral_distance_db"] = float(np.sqrt(np.mean(difference**2)))
+    values["coherence"] = mean_coherence(reference, test, fs, low, high)
+    if values["coherence"] is None:
+        unavailable["coherence"] = "Needs at least 5 s of signal to average over segments."
+
+
+def _qrs_shape_metrics(reference, test, fs, beats, config, values) -> None:
+    half = round(QRS_HALF_WINDOW_S * fs)
+    inside = np.zeros(reference.size, dtype=bool)
+    for beat in beats:
+        inside[max(0, beat - half) : max(0, beat + half + 1)] = True
+    error = error_signal(reference, test, config.dc_mode)
+    if inside.any():
+        values["qrs_rmse"] = float(np.sqrt(np.mean(error[inside] ** 2)))
+    if not inside.all():
+        values["non_qrs_rmse"] = float(np.sqrt(np.mean(error[~inside] ** 2)))
+    ratios = []
+    for beat in beats:
+        if beat - half < 0 or beat + half >= reference.size:
+            continue
+        span = np.ptp(reference[beat - half : beat + half + 1])
+        if span > 0:
+            ratios.append(np.ptp(test[beat - half : beat + half + 1]) / span)
+    if ratios:
+        values["qrs_amplitude_error_percent"] = float(100 * (np.median(ratios) - 1))
+
+
+def band_table(
+    test: FloatArray, reference: FloatArray | None, fs: float
+) -> list[dict[str, Any]]:
+    """Power per physiological band, for the test signal and the reference if there is one."""
+    spectrum = power_spectral_density(test, fs)
+    reference_spectrum = power_spectral_density(reference, fs) if reference is not None else None
+
+    def total(source, low, high):
+        f = source.frequencies
+        mask = (f >= low) if high is None else (f >= low) & (f < high)
+        return float(np.sum(source.values[mask]) * (f[1] - f[0]))
+
+    return [
+        {
+            "band": label,
+            "test_power": total(spectrum, low, high),
+            "reference_power":
+                total(reference_spectrum, low, high) if reference_spectrum is not None else None,
+        }
+        for label, low, high in BANDS_HZ
+        if low < fs / 2
+    ]

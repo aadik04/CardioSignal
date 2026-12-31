@@ -1,0 +1,157 @@
+# CardioSignal
+
+A local research environment for studying how signal processing affects the reliability of ECG recordings.
+
+> **For research and education only.** CardioSignal is not a medical device and has not been clinically validated. It gives no diagnosis and no treatment advice. Do not use a processed ECG for clinical decisions.
+
+## The problem
+
+ECG recordings made outside ideal conditions contain baseline wander, mains interference, muscle noise and motion artifacts. Filters reduce this noise, but they can also change the waveform that matters: they flatten R peaks, shift the ST segment or add ringing. A cleaner-looking signal is not necessarily a more accurate one.
+
+## The objective
+
+CardioSignal measures this trade-off under controlled conditions. It adds noise of known type and level to a clean signal, applies competing methods and compares each result with the original. Experiments are stored completely and can be repeated bit by bit.
+
+The working hypothesis is that adaptation guided by signal quality *may* improve the trade-off. **It has not been tested.** The platform does not assume that adaptive methods win, and it contains no research findings.
+
+## Installation
+
+Needed: Python 3.12 or later and Node.js 20.19 or later. Tested with Python 3.15 and Node 20.20 on macOS (Apple silicon).
+
+Run these commands in the project folder. On Windows, replace `.venv/bin/` with `.venv\Scripts\`.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+For exactly the tested versions, install `requirements.lock.txt` instead.
+
+## Running
+
+```bash
+.venv/bin/python -m uvicorn backend.app.main:app --port 8765
+```
+
+Open http://localhost:8765. Everything runs on this computer. Stop with Ctrl+C.
+
+**For work on the interface**, leave the backend running and start the development server in a second terminal. It updates the page at http://localhost:5183 when a file changes:
+
+```bash
+npm --prefix frontend run dev
+```
+
+After editing Python files, restart the backend. After editing the interface, run the build again to update port 8765.
+
+## First steps
+
+1. *Signal Explorer*, *Add recording*: generate a synthetic ECG or import your own file.
+2. *Noise Laboratory*: define noise and its SNR.
+3. *Filtering Laboratory*: compare up to six methods.
+4. *Experiment Center*: run them on several recordings, noise levels and seeds.
+5. *Results and Comparisons*: statistics, signals, figures and exports.
+
+[Getting started](documentation/getting_started.md) explains these steps in detail.
+
+### Importing data
+
+- **CSV**: one column per channel. The sampling frequency comes from a time column or from you. It is never guessed.
+- **WFDB**: upload `.hea`, `.dat` and `.atr` files, or enter the path of a folder with a PhysioNet database.
+
+Nothing is downloaded automatically. [Datasets](documentation/datasets.md) describes the MIT-BIH databases, their licences and limitations.
+
+### Experiments from the command line
+
+```bash
+.venv/bin/python experiments/scripts/run_experiment.py experiments/configurations/synthetic_mixed_noise.json
+```
+
+| Example design | Data |
+|---|---|
+| `synthetic_mixed_noise.json` | Synthetic, works immediately |
+| `adaptive_mains_cancellation.json` | Synthetic, works immediately |
+| `mitdb_electrode_motion.json` | Needs MITDB and NSTDB |
+| `nstdb_paired.json` | Needs MITDB and NSTDB |
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest tests -n 4
+```
+```bash
+.venv/bin/python -m pytest backend/tests -n 3
+```
+```bash
+npm --prefix frontend test
+```
+```bash
+.venv/bin/ruff check research_engine backend tests experiments
+```
+
+The tests compare the engine with analytical results and with independent calculations. Passing tests show that the software computes what the documentation says. They do **not** show that a method is suitable for a purpose, and they are not a scientific validation of the platform.
+
+## Structure
+
+```
+frontend/          React, TypeScript, Vite, Tailwind CSS, Plotly
+backend/           FastAPI, SQLite, storage, background execution
+research_engine/   All algorithms: NumPy, SciPy, PyWavelets, WFDB
+experiments/       Example designs, command-line runner, results, logs
+datasets/          Imported recordings (ignored by Git)
+documentation/     Technical documentation, also shown in the application
+research/          Your questions, literature, methods, figures, manuscript
+tests/             Tests of the research engine
+```
+
+The engine is independent of the interface and can be used from scripts and notebooks. New algorithms and noise models are single files in `research_engine/plugins/`; the interface adapts by itself.
+
+## Documentation
+
+| Topic | Page |
+|---|---|
+| Signal representation and file formats | [signal_representation.md](documentation/signal_representation.md) |
+| Architecture and extension | [architecture.md](documentation/architecture.md) |
+| Sampling, spectra, filters, SNR, synthetic ECG | [mathematical_foundations.md](documentation/mathematical_foundations.md) |
+| Noise models | [noise_models.md](documentation/noise_models.md) |
+| Fixed and wavelet filters | [algorithms.md](documentation/algorithms.md) |
+| Adaptive filters | [adaptive_algorithms.md](documentation/adaptive_algorithms.md) |
+| Signal quality | [signal_quality.md](documentation/signal_quality.md) |
+| Metrics and statistics | [evaluation_metrics.md](documentation/evaluation_metrics.md) |
+| Designing a study | [evaluation_protocol.md](documentation/evaluation_protocol.md) |
+| Datasets | [datasets.md](documentation/datasets.md) |
+| Reproducibility | [reproducibility.md](documentation/reproducibility.md) |
+| Next research steps | [research_roadmap.md](documentation/research_roadmap.md) |
+
+## Status
+
+| Area | State |
+|---|---|
+| CSV and WFDB import with checks, synthetic ECG with adjustable waves, visualisation | Implemented |
+| Five noise models and recorded noise, verified SNR | Implemented |
+| Noisy recordings stored with their clean signal and noise | Implemented |
+| Butterworth, Chebyshev, elliptic, Bessel, FIR, notch, wavelet filters | Implemented |
+| LMS, NLMS, RLS with four kinds of reference | Implemented |
+| 18 metrics, paired statistics | Implemented |
+| Signal-quality indicators, user-defined rules, screening | Implemented |
+| Experiments, repetition, verification, export | Implemented |
+| Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
+| Reproduction of a published result | **Not done.** It is stage 2 of the roadmap |
+| Quality-aware adaptive algorithm | **Not included.** It is the subject of the research |
+| Machine learning | **Not included.** Requirements are in the roadmap |
+
+## Known limitations
+
+- The synthetic ECG has the same shape in every beat and no arrhythmias. Results on it are checks of a method, not evidence about patients.
+- On real recordings with added noise, the noise already present counts as signal.
+- Beat metrics judge denoiser and beat detector together. Only one detector is available.
+- P and T waves are not delineated, so there are no errors of intervals or ST level.
+- Multi-segment WFDB records, records with several sampling frequencies, EDF and DICOM cannot be imported.
+- Experiments run one at a time in one process. A design is limited to 5000 runs.
+- Bit-identical repetition can be expected on the same computer with the same versions, not across processors.
+- The program has no login and is meant for one user on one computer. Do not expose its port to a network.
+
+## Data protection
+
+Recordings stay on this computer and are ignored by Git. Remove personal identifiers before importing; the program does not detect them. PhysioNet databases are subject to their own licences.

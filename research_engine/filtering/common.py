@@ -1,0 +1,132 @@
+"""Design checks and application modes shared by the linear time-invariant filters."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy import signal as sps
+
+from ..core import (
+    FloatArray,
+    InvalidParameterError,
+    NumericalInstabilityError,
+    ParameterSpec,
+    ProcessingResult,
+)
+
+BAND_TYPES = ("lowpass", "highpass", "bandpass", "bandstop")
+#: Level to which the start-up transient must decay before it is considered settled (-60 dB).
+SETTLING_LEVEL = 1e-3
+
+MODE = ParameterSpec(
+    "mode", "Processing mode", "choice", "zero_phase",
+    "zero_phase filters forward and backward: no phase distortion, but the magnitude response is "
+    "applied twice and future samples are needed, so it is offline only. causal filters once, "
+    "forward, as a real-time system would, with phase distortion and delay.",
+    choices=("zero_phase", "causal"),
+)
+
+BAND = ParameterSpec("band", "Response type", "choice", "bandpass", "Band to keep or remove.",
+                     choices=BAND_TYPES)
+LOW = ParameterSpec(
+    "low_hz", "Lower cutoff", "float", 0.5,
+    "Lower band edge. Used by high-pass, band-pass and band-stop responses.", "Hz",
+    minimum=0.0, exclusive_minimum=True,
+    visible_when={"band": ("highpass", "bandpass", "bandstop")},
+)
+HIGH = ParameterSpec(
+    "high_hz", "Upper cutoff", "float", 40.0,
+    "Upper band edge. Used by low-pass, band-pass and band-stop responses.", "Hz",
+    minimum=0.0, exclusive_minimum=True,
+    visible_when={"band": ("lowpass", "bandpass", "bandstop")},
+)
+
+
+def critical_frequencies(params: dict[str, Any], fs: float) -> float | list[float]:
+    """Return the cutoff(s) for the chosen band after checking them against Nyquist."""
+    nyquist = fs / 2
+    band, low, high = params["band"], params["low_hz"], params["high_hz"]
+    used = {"lowpass": [high], "highpass": [low]}.get(band, [low, high])
+    for value in used:
+        if not 0 < value < nyquist:
+            raise InvalidParameterError(
+                f"Cutoff {value:g} Hz must lie between 0 and the Nyquist frequency "
+                f"({nyquist:g} Hz at fs = {fs:g} Hz)."
+            )
+    if len(used) == 2 and low >= high:
+        raise InvalidParameterError(
+            f"The lower cutoff ({low:g} Hz) must be below the upper cutoff ({high:g} Hz)."
+        )
+    return used[0] if len(used) == 1 else used
+
+
+def largest_pole_radius(sos: FloatArray) -> float:
+    """Largest pole magnitude over all second-order sections."""
+    radius = 0.0
+    for section in sos:
+        poles = np.roots(np.trim_zeros(section[3:], "b"))
+        if poles.size:
+            radius = max(radius, float(np.max(np.abs(poles))))
+    return radius
+
+
+def settling_samples(sos: FloatArray) -> int:
+    """Samples for the slowest mode to decay to 0.1 %. Raises for unstable designs."""
+    radius = largest_pole_radius(sos)
+    if not math.isfinite(radius) or radius >= 1.0:
+        raise NumericalInstabilityError(
+            f"The design is unstable (largest pole magnitude {radius:.9f}). Lower the order or "
+            "move the cutoff away from 0 Hz and from the Nyquist frequency."
+        )
+    if radius < 1e-6:
+        return sos.shape[0] * 2
+    return math.ceil(math.log(SETTLING_LEVEL) / math.log(radius))
+
+
+def apply_sos(x: FloatArray, sos: FloatArray, fs: float, mode: str) -> ProcessingResult:
+    """Apply a second-order-section cascade in the chosen mode.
+
+    * ``zero_phase``: :func:`scipy.signal.sosfiltfilt` with odd extension. The padding covers
+      the settling time where the segment is long enough; SciPy's default padding is far too
+      short for sub-hertz high-pass filters.
+    * ``causal``: :func:`scipy.signal.sosfilt`. The state starts as if the input had always
+      equalled its first sample, which avoids a step response at the start.
+    """
+    settle = settling_samples(sos)
+    warnings: list[str] = []
+    if settle >= x.size:
+        warnings.append(
+            f"The filter needs {settle / fs:.2f} s to settle but the segment lasts only "
+            f"{x.size / fs:.2f} s. The whole output is affected by boundary effects."
+        )
+    diagnostics = {
+        "largest_pole_radius": largest_pole_radius(sos),
+        "settling_time_s": settle / fs,
+    }
+    if mode == "zero_phase":
+        default = 3 * (2 * sos.shape[0] + 1)
+        padlen = min(x.size - 1, max(default, settle))
+        output = sps.sosfiltfilt(sos, x, padtype="odd", padlen=padlen)
+        diagnostics["padding_s"] = padlen / fs
+        return ProcessingResult(
+            output, "offline_zero_phase", diagnostics=diagnostics, warnings=warnings,
+            delay_samples=0.0, transient_samples=settle,
+        )
+    state = sps.sosfilt_zi(sos) * x[0]
+    output, _ = sps.sosfilt(sos, x, zi=state)
+    return ProcessingResult(
+        output, "causal", diagnostics=diagnostics, warnings=warnings,
+        delay_samples=None, transient_samples=settle,
+    )
+
+
+def sos_response(
+    sos: FloatArray, fs: float, frequencies: FloatArray, mode: str
+) -> NDArray[np.complex128]:
+    """Effective response: ``H`` when causal, ``|H|^2`` when filtered forward and backward."""
+    _, h = sps.sosfreqz(sos, worN=np.asarray(frequencies, dtype=np.float64), fs=fs)
+    h = np.asarray(h, dtype=np.complex128)
+    return (np.abs(h) ** 2).astype(np.complex128) if mode == "zero_phase" else h

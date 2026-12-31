@@ -1,0 +1,189 @@
+{
+  "recordings": {
+    "118e24": {
+      "wfdb": "nstdb/118e24",
+      "dataset": "nstdb"
+    },
+    "118e18": {
+      "wfdb": "nstdb/118e18",
+      "dataset": "nstdb"
+    },
+    "118e12": {
+      "wfdb": "nstdb/118e12",
+      "dataset": "nstdb"
+    },
+    "118e06": {
+      "wfdb": "nstdb/118e06",
+      "dataset": "nstdb"
+    },
+    "118e00": {
+      "wfdb": "nstdb/118e00",
+      "dataset": "nstdb"
+    },
+    "118e_6": {
+      "wfdb": "nstdb/118e_6",
+      "dataset": "nstdb"
+    },
+    "119e24": {
+      "wfdb": "nstdb/119e24",
+      "dataset": "nstdb"
+    },
+    "119e18": {
+      "wfdb": "nstdb/119e18",
+      "dataset": "nstdb"
+    },
+    "119e12": {
+      "wfdb": "nstdb/119e12",
+      "dataset": "nstdb"
+    },
+    "119e06": {
+      "wfdb": "nstdb/119e06",
+      "dataset": "nstdb"
+    },
+    "119e00": {
+      "wfdb": "nstdb/119e00",
+      "dataset": "nstdb"
+    },
+    "119e_6": {
+      "wfdb": "nstdb/119e_6",
+      "dataset": "nstdb"
+    },
+    "118": {
+      "wfdb": "mitdb/118",
+      "dataset": "mitdb"
+    },
+    "119": {
+      "wfdb": "mitdb/119",
+      "dataset": "mitdb"
+    }
+  },
+  "experiment": {
+    "name": "Noise Stress Test Database, first noisy interval",
+    "description": "NSTDB recordings between 5 and 7 min, with the clean MIT-BIH originals 118 and 119 as paired references. Only two people are represented.",
+    "recordings": [
+      {
+        "recording_id": "118e24",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "118e18",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "118e12",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "118e06",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "118e00",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "118e_6",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "118"
+      },
+      {
+        "recording_id": "119e24",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      },
+      {
+        "recording_id": "119e18",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      },
+      {
+        "recording_id": "119e12",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      },
+      {
+        "recording_id": "119e06",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      },
+      {
+        "recording_id": "119e00",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      },
+      {
+        "recording_id": "119e_6",
+        "start_s": 300,
+        "end_s": 420,
+        "paired_reference_id": "119"
+      }
+    ],
+    "seeds": [
+      1
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Band-pass 0.5-40 Hz + notch",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 40,
+              "order": 4
+            }
+          },
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet, sym8 SURE",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 8,
+              "threshold_rule": "sure",
+              "noise_estimate": "global",
+              "remove_approximation": true
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5.0
+    }
+  }
+}

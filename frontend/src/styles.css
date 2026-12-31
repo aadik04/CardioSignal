@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+/* Roles, not raw colours. Both themes define every role; components use only roles. */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1016;
+  --panel: #111820;
+  --raised: #18212b;
+  --line: #243040;
+  --line-strong: #37475a;
+  --ink: #e6ebf0;
+  --ink-2: #a6b3c0;
+  --ink-3: #7d8c9b;
+  --accent: #2cc3ae;
+  --accent-ink: #06211d;
+  --accent-soft: #12312f;
+  --warn: #f0a35e;
+  --warn-soft: #2e2318;
+  --bad: #f0807f;
+  --bad-soft: #331d20;
+  --good: #5fcf7c;
+  --grid: #1e2936;
+  --s-reference: #00a888;
+  --s-input: #8b98a5;
+  --s-noise: #e76624;
+  --s-1: #338ced;
+  --s-2: #d28e05;
+  --s-3: #e24d8b;
+  --s-4: #9887ef;
+  --s-5: #eb6263;
+  --s-6: #7f9cb8;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f4f6;
+  --panel: #ffffff;
+  --raised: #f6f8fa;
+  --line: #d9dfe5;
+  --line-strong: #b4bfca;
+  --ink: #16202a;
+  --ink-2: #4a5a69;
+  --ink-3: #667684;
+  --accent: #00776a;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcf0ed;
+  --warn: #9a5208;
+  --warn-soft: #fcf0e2;
+  --bad: #b3292c;
+  --bad-soft: #fbe9e9;
+  --good: #1a7433;
+  --grid: #e8ecf0;
+  --s-reference: #00b894;
+  --s-input: #76828e;
+  --s-noise: #f47230;
+  --s-1: #257de0;
+  --s-2: #f2a600;
+  --s-3: #ee7fac;
+  --s-4: #6a4ce2;
+  --s-5: #ec4647;
+  --s-6: #5d7a96;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-good: var(--good);
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}
+
+.field {
+  width: 100%;
+  min-height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.field[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.field:disabled {
+  opacity: 0.55;
+}
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rendered documentation */
+.prose {
+  max-width: 78ch;
+}
+.prose > * + * {
+  margin-top: 0.9em;
+}
+.prose h1 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.prose h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 1.9em;
+  padding-top: 0.9em;
+  border-top: 1px solid var(--line);
+}
+.prose h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 1.5em;
+}
+.prose ul,
+.prose ol {
+  padding-left: 1.4em;
+}
+.prose ul {
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose li + li {
+  margin-top: 0.3em;
+}
+.prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.prose code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--raised);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.prose pre {
+  overflow-x: auto;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px;
+}
+.prose pre code {
+  background: none;
+  padding: 0;
+}
+.prose table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.prose th,
+.prose td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 14px 6px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

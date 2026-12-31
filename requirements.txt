@@ -1,0 +1,22 @@
+# Direct dependencies. The exact versions of a tested installation are in requirements.lock.txt.
+
+# Scientific computing
+numpy>=2.6,<3
+scipy>=1.18,<2
+pandas>=3.1,<4
+matplotlib>=3.11,<4
+PyWavelets>=1.10,<2
+wfdb>=7.2,<8
+scikit-learn>=1.10,<2
+
+# Local API
+fastapi>=0.170,<1
+pydantic>=2.14,<3
+uvicorn>=0.58,<1
+python-multipart>=0.0.37
+
+# Tests and code checks
+pytest>=9.2,<10
+pytest-xdist>=3.9,<4
+httpx>=0.29,<1
+ruff>=0.17

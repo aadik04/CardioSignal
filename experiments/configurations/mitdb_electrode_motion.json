@@ -1,0 +1,176 @@
+{
+  "recordings": {
+    "100": {
+      "wfdb": "mitdb/100",
+      "dataset": "mitdb"
+    },
+    "103": {
+      "wfdb": "mitdb/103",
+      "dataset": "mitdb"
+    },
+    "105": {
+      "wfdb": "mitdb/105",
+      "dataset": "mitdb"
+    },
+    "115": {
+      "wfdb": "mitdb/115",
+      "dataset": "mitdb"
+    },
+    "118": {
+      "wfdb": "mitdb/118",
+      "dataset": "mitdb"
+    },
+    "122": {
+      "wfdb": "mitdb/122",
+      "dataset": "mitdb"
+    },
+    "em": {
+      "wfdb": "nstdb/em",
+      "dataset": "nstdb",
+      "annotator": null
+    }
+  },
+  "experiment": {
+    "name": "MIT-BIH with recorded electrode motion",
+    "description": "Recorded NSTDB electrode-motion noise added to MIT-BIH Arrhythmia recordings. The recordings contain noise of their own, which counts as signal here.",
+    "recordings": [
+      {
+        "recording_id": "100",
+        "start_s": 60,
+        "end_s": 180
+      },
+      {
+        "recording_id": "103",
+        "start_s": 60,
+        "end_s": 180
+      },
+      {
+        "recording_id": "105",
+        "start_s": 60,
+        "end_s": 180
+      },
+      {
+        "recording_id": "115",
+        "start_s": 60,
+        "end_s": 180
+      },
+      {
+        "recording_id": "118",
+        "start_s": 60,
+        "end_s": 180
+      },
+      {
+        "recording_id": "122",
+        "start_s": 60,
+        "end_s": 180
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Electrode motion, 18 dB",
+        "target_snr_db": 18,
+        "snr_definition": "qrs_amplitude",
+        "components": [
+          {
+            "type": "recorded",
+            "parameters": {
+              "recording_id": "em"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Electrode motion, 12 dB",
+        "target_snr_db": 12,
+        "snr_definition": "qrs_amplitude",
+        "components": [
+          {
+            "type": "recorded",
+            "parameters": {
+              "recording_id": "em"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Electrode motion, 6 dB",
+        "target_snr_db": 6,
+        "snr_definition": "qrs_amplitude",
+        "components": [
+          {
+            "type": "recorded",
+            "parameters": {
+              "recording_id": "em"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Electrode motion, 0 dB",
+        "target_snr_db": 0,
+        "snr_definition": "qrs_amplitude",
+        "components": [
+          {
+            "type": "recorded",
+            "parameters": {
+              "recording_id": "em"
+            }
+          }
+        ]
+      }
+    ],
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Band-pass 0.5-40 Hz + notch",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 40,
+              "order": 4
+            }
+          },
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet, sym8 SURE",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 8,
+              "threshold_rule": "sure",
+              "noise_estimate": "global",
+              "remove_approximation": true
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5.0
+    }
+  }
+}

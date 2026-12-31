@@ -1,0 +1,206 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 64 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 64,
+        "seed": 2
+      }
+    },
+    "Model 70 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 70,
+        "seed": 3
+      }
+    },
+    "Model 76 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 76,
+        "seed": 4
+      }
+    },
+    "Model 84 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 84,
+        "seed": 5
+      }
+    },
+    "Model 92 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 92,
+        "seed": 6
+      }
+    }
+  },
+  "experiment": {
+    "name": "Mains cancellation, fixed notch and adaptive filters",
+    "description": "Does adaptation help when the mains frequency drifts away from its nominal value? Model signals only. The simulated sensor observes the injected noise and is an optimistic case.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 64 bpm"
+      },
+      {
+        "recording_id": "Model 70 bpm"
+      },
+      {
+        "recording_id": "Model 76 bpm"
+      },
+      {
+        "recording_id": "Model 84 bpm"
+      },
+      {
+        "recording_id": "Model 92 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Steady mains, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline",
+            "parameters": {
+              "frequency_deviation_hz": 0,
+              "deviation_period_s": 20
+            }
+          }
+        ]
+      },
+      {
+        "label": "Mains drifting by ±0.1 Hz, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline",
+            "parameters": {
+              "frequency_deviation_hz": 0.1,
+              "deviation_period_s": 20
+            }
+          }
+        ]
+      },
+      {
+        "label": "Mains drifting by ±0.5 Hz, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline",
+            "parameters": {
+              "frequency_deviation_hz": 0.5,
+              "deviation_period_s": 20
+            }
+          }
+        ]
+      }
+    ],
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Notch 60 Hz, Q 30",
+        "steps": [
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60,
+              "quality": 30,
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "LMS, sinusoidal reference",
+        "steps": [
+          {
+            "algorithm": "lms",
+            "parameters": {
+              "length": 2,
+              "step_size": 0.01
+            },
+            "reference": {
+              "kind": "sinusoid",
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "NLMS, sinusoidal reference",
+        "steps": [
+          {
+            "algorithm": "nlms",
+            "parameters": {
+              "length": 2,
+              "step_size": 0.01
+            },
+            "reference": {
+              "kind": "sinusoid",
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "RLS, sinusoidal reference",
+        "steps": [
+          {
+            "algorithm": "rls",
+            "parameters": {
+              "length": 2,
+              "forgetting": 0.998
+            },
+            "reference": {
+              "kind": "sinusoid",
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "NLMS, simulated noise sensor",
+        "steps": [
+          {
+            "algorithm": "nlms",
+            "parameters": {
+              "length": 16,
+              "step_size": 0.05
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5.0
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Local data: recordings and results are never committed. Many datasets may not be
+# redistributed, and imported recordings can be personal.
+datasets/raw/*
+datasets/processed/*
+datasets/metadata/*
+experiments/results/*
+experiments/logs/*
+!**/.gitkeep
+*.sqlite3
+*.sqlite3-*
+
+# Editor and OS
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,267 @@
+"""Import, storage and retrieval of recordings."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import tempfile
+import threading
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from research_engine.core import Annotations, DataImportError, GroundTruth, Recording, count
+from research_engine.data import generate_ecg, is_safe_name, list_records, load_csv, load_wfdb
+from research_engine.experiments import RecordingSelection, noisy_recording
+from research_engine.noise_models import NoiseConfig
+from research_engine.preprocessing import missing_runs
+
+from ..database.store import Store, now
+from ..errors import ConflictError, NotFoundError
+from ..settings import Settings
+
+_CACHE_SIZE = 6
+
+
+class RecordingService:
+    """Stores the untouched source files, a canonical numerical copy and a description."""
+
+    def __init__(self, settings: Settings, store: Store) -> None:
+        self._settings = settings
+        self._store = store
+        self._cache: OrderedDict[str, Recording] = OrderedDict()
+        self._lock = threading.Lock()
+
+    # Creation
+
+    def create_synthetic(self, parameters: dict[str, Any], name: str | None) -> dict[str, Any]:
+        return self._save(generate_ecg(parameters, name=name), {})
+
+    def create_noisy(
+        self, selection: RecordingSelection, noise: NoiseConfig, seed: int, name: str | None
+    ) -> dict[str, Any]:
+        """Store a segment with added noise, together with the clean segment and the noise."""
+        dataset = self.describe(selection.recording_id)["dataset"]
+        recording = noisy_recording(selection, noise, seed, self.get, name=name)
+        return self._save(recording, {}, dataset=dataset)
+
+    def import_csv(self, filename: str, content: bytes, **options: Any) -> dict[str, Any]:
+        name = Path(filename.replace("\\", "/")).name or "recording.csv"
+        recording = load_csv(content, name=Path(name).stem or name, **options)
+        return self._save(recording, {_storage_name(name): content})
+
+    def import_wfdb_files(
+        self, files: dict[str, bytes], annotator: str | None
+    ) -> list[dict[str, Any]]:
+        """Import every record contained in a set of uploaded files."""
+        for name in files:
+            if not is_safe_name(name):
+                raise DataImportError(f"File name not allowed: {name!r}.")
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            for name, content in files.items():
+                (directory / name).write_bytes(content)
+            records = list_records(directory)
+            if not records:
+                raise DataImportError("No WFDB header (.hea) is among the files.")
+            loaded = [load_wfdb(directory, record, annotator=annotator) for record in records]
+        return [
+            self._save(recording, {name: content for name, content in files.items()
+                                   if name.rsplit(".", 1)[0] == recording.name})
+            for recording in loaded
+        ]
+
+    def list_directory(self, directory: str) -> list[str]:
+        return list_records(_directory(directory))
+
+    def import_wfdb_path(
+        self, directory: str, record: str, annotator: str | None, dataset: str | None
+    ) -> dict[str, Any]:
+        """Import from a local dataset folder. The originals stay where they are."""
+        folder = _directory(directory)
+        recording = load_wfdb(folder, record, annotator=annotator)
+        sources = [
+            {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            for path in sorted(folder.glob(f"{record}.*")) if path.is_file()
+        ]
+        return self._save(recording, {}, sources=sources, dataset=dataset)
+
+    def _save(
+        self, recording: Recording, files: dict[str, bytes],
+        sources: list[dict[str, str]] | None = None, dataset: str | None = None,
+    ) -> dict[str, Any]:
+        digest = recording.digest()
+        with self._lock:
+            existing = self._store.find_recording(digest, recording.name)
+            if existing is not None:
+                return existing | {"already_existed": True}
+            recording_id = f"rec_{uuid.uuid4().hex[:12]}"
+            sources = list(sources or [])
+            if files:
+                folder = self._settings.raw / recording_id
+                folder.mkdir(parents=True)
+                for name, content in files.items():
+                    path = folder / name
+                    path.write_bytes(content)
+                    path.chmod(0o444)  # originals are never modified
+                    sources.append({"path": str(path.relative_to(self._settings.home)),
+                                    "sha256": hashlib.sha256(content).hexdigest()})
+            annotations = recording.annotations
+            truth = recording.ground_truth
+            parts = {} if truth is None else {"clean": truth.clean, "noise": truth.noise}
+            np.savez_compressed(
+                self._settings.processed / f"{recording_id}.npz",
+                signals=recording.signals,
+                fs=recording.fs,
+                annotation_samples=annotations.samples if annotations else np.array([], np.int64),
+                annotation_symbols=np.array(annotations.symbols if annotations else [], "U8"),
+                **parts,
+            )
+            description = _describe(recording_id, recording, digest, sources, dataset)
+            (self._settings.metadata / f"{recording_id}.json").write_text(
+                json.dumps(description, indent=2, allow_nan=False), encoding="utf-8"
+            )
+            self._store.add_recording(recording_id, description)
+            self._remember(recording_id, recording)
+        return description | {"already_existed": False}
+
+    # Retrieval
+
+    def all(self) -> list[dict[str, Any]]:
+        return self._store.recordings()
+
+    def describe(self, recording_id: str) -> dict[str, Any]:
+        description = self._store.recording(recording_id)
+        if description is None:
+            raise NotFoundError(f"Recording {recording_id} does not exist.")
+        return description
+
+    def get(self, recording_id: str) -> Recording:
+        """Load a recording and verify that its stored data are unchanged."""
+        with self._lock:
+            if recording_id in self._cache:
+                self._cache.move_to_end(recording_id)
+                return self._cache[recording_id]
+        description = self.describe(recording_id)
+        path = self._settings.processed / f"{recording_id}.npz"
+        if not path.is_file():
+            raise NotFoundError(f"The stored data of recording {recording_id} are missing.")
+        with np.load(path, allow_pickle=False) as data:
+            annotations = None
+            if description["annotations"] is not None:
+                annotations = Annotations(
+                    data["annotation_samples"].astype(np.int64),
+                    tuple(str(symbol) for symbol in data["annotation_symbols"]),
+                    description["annotations"]["source"],
+                )
+            truth = GroundTruth(data["clean"], data["noise"]) if "clean" in data else None
+            recording = Recording(
+                name=description["name"],
+                signals=data["signals"],
+                fs=float(data["fs"]),
+                channel_names=tuple(channel["name"] for channel in description["channels"]),
+                units=tuple(channel["unit"] for channel in description["channels"]),
+                origin=description["origin"],
+                source_format=description["source_format"],
+                annotations=annotations,
+                metadata=description["metadata"],
+                provenance=tuple(description["provenance"]),
+                ground_truth=truth,
+                start_time_s=description.get("start_time_s"),
+                warnings=tuple(description.get("warnings", ())),
+            )
+        if recording.digest() != description["digest"]:
+            raise ConflictError(
+                f"The stored data of recording {recording_id} no longer match their checksum."
+            )
+        with self._lock:
+            self._remember(recording_id, recording)
+        return recording
+
+    def delete(self, recording_id: str) -> None:
+        """Remove a recording that no experiment depends on."""
+        self.describe(recording_id)
+        users = self._store.recording_users(recording_id)
+        if users:
+            raise ConflictError(
+                f"This recording is used by {count(len(users), 'experiment')} and is kept so that "
+                "the results remain reproducible."
+            )
+        with self._lock:
+            self._store.remove_recording(recording_id)
+            self._cache.pop(recording_id, None)
+            shutil.rmtree(self._settings.raw / recording_id, ignore_errors=True)
+            (self._settings.processed / f"{recording_id}.npz").unlink(missing_ok=True)
+            (self._settings.metadata / f"{recording_id}.json").unlink(missing_ok=True)
+
+    def _remember(self, recording_id: str, recording: Recording) -> None:
+        self._cache[recording_id] = recording
+        self._cache.move_to_end(recording_id)
+        while len(self._cache) > _CACHE_SIZE:
+            self._cache.popitem(last=False)
+
+
+def _directory(text: str) -> Path:
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        raise DataImportError("Enter the absolute path of the dataset folder.")
+    if not path.is_dir():
+        raise DataImportError(f"{path} is not a folder.")
+    return path
+
+
+def _storage_name(name: str) -> str:
+    return name if is_safe_name(name) else "original.csv"
+
+
+def _describe(
+    recording_id: str, recording: Recording, digest: str, sources: list[dict[str, str]],
+    dataset: str | None,
+) -> dict[str, Any]:
+    channels = []
+    for index in range(recording.n_channels):
+        x = recording.signals[:, index]
+        gaps = missing_runs(x)
+        finite = x[np.isfinite(x)]
+        channels.append({
+            "index": index,
+            "name": recording.channel_names[index],
+            "unit": recording.units[index],
+            "minimum": float(finite.min()) if finite.size else None,
+            "maximum": float(finite.max()) if finite.size else None,
+            "mean": float(finite.mean()) if finite.size else None,
+            "sd": float(finite.std()) if finite.size else None,
+            "missing_samples": sum(stop - start for start, stop in gaps),
+            "gaps": len(gaps),
+        })
+    beats = recording.beat_samples()
+    annotations = recording.annotations
+    return {
+        "id": recording_id,
+        "name": recording.name,
+        "created_at": now(),
+        "digest": digest,
+        "origin": recording.origin,
+        "source_format": recording.source_format,
+        "dataset": dataset,
+        "fs": recording.fs,
+        "nyquist_hz": recording.fs / 2,
+        "n_samples": recording.n_samples,
+        "duration_s": recording.duration_s,
+        "channels": channels,
+        "annotations": None if annotations is None else {
+            "source": annotations.source,
+            "total": len(annotations.symbols),
+            "beats": 0 if beats is None else int(beats.size),
+        },
+        "start_time_s": recording.start_time_s,
+        "has_ground_truth": recording.ground_truth is not None,
+        "warnings": list(recording.warnings),
+        "metadata": recording.metadata,
+        "provenance": list(recording.provenance),
+        "sources": sources,
+    }

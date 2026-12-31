@@ -1,0 +1,524 @@
+/** Contracts of the backend. Field names match the JSON exactly. */
+
+export type ParameterValue = number | string | boolean | null;
+export type Parameters = Record<string, ParameterValue>;
+
+export interface ParameterSpec {
+  name: string;
+  label: string;
+  kind: "float" | "int" | "choice" | "bool";
+  default: ParameterValue;
+  description: string;
+  unit: string;
+  minimum: number | null;
+  maximum: number | null;
+  exclusive_minimum: boolean;
+  exclusive_maximum: boolean;
+  choices: string[];
+  nullable: boolean;
+  visible_when: Record<string, ParameterValue[]>;
+  /** Heading for parameters that are shown apart from the main ones. */
+  group: string;
+}
+
+export interface TechnicalDoc {
+  principle: string;
+  formula: string;
+  inputs: string;
+  assumptions: string[];
+  limitations: string[];
+  implementation: string;
+  references: string[];
+}
+
+export interface AlgorithmInfo {
+  id: string;
+  name: string;
+  category: string;
+  version: string;
+  requires_reference: boolean;
+  parameters: ParameterSpec[];
+  documentation: TechnicalDoc;
+}
+
+export interface NoiseModelInfo {
+  id: string;
+  name: string;
+  version: string;
+  parameters: ParameterSpec[];
+  documentation: TechnicalDoc;
+}
+
+export interface MetricInfo {
+  id: string;
+  name: string;
+  unit: string;
+  better: "higher" | "lower" | "zero";
+  requires: "reference" | "beats" | "reference+beats";
+  formula: string;
+  meaning: string;
+  caution: string;
+}
+
+export interface QualityFeatureInfo {
+  id: string;
+  name: string;
+  unit: string;
+  formula: string;
+  meaning: string;
+  limitation: string;
+  minimum_window_s: number;
+}
+
+export interface DatasetInfo {
+  id: string;
+  name: string;
+  version: string;
+  url: string;
+  doi: string;
+  licence: string;
+  access: string;
+  size_mb: number;
+  contents: string;
+  records: string[] | null;
+  citation: string;
+  notes: string[];
+}
+
+export interface Catalogue {
+  algorithms: AlgorithmInfo[];
+  noise_models: NoiseModelInfo[];
+  metrics: MetricInfo[];
+  quality_features: QualityFeatureInfo[];
+  synthetic_parameters: ParameterSpec[];
+  reference_kinds: Record<string, string>;
+  datasets: DatasetInfo[];
+}
+
+export interface Health {
+  status: string;
+  version: string;
+  environment: Record<string, string>;
+  plugins: string[];
+  data_folder: string;
+}
+
+export interface Project {
+  revision: number;
+  created_at: string;
+  name: string;
+  description: string;
+  research_question: string;
+  hypothesis: string;
+  notes: string;
+}
+
+export interface ChannelInfo {
+  index: number;
+  name: string;
+  unit: string;
+  minimum: number | null;
+  maximum: number | null;
+  mean: number | null;
+  sd: number | null;
+  missing_samples: number;
+  gaps: number;
+}
+
+export interface Recording {
+  id: string;
+  name: string;
+  created_at: string;
+  digest: string;
+  origin: "synthetic" | "measured";
+  source_format: string;
+  dataset: string | null;
+  fs: number;
+  nyquist_hz: number;
+  n_samples: number;
+  duration_s: number;
+  /** Time stamp of the first sample in the source file. */
+  start_time_s: number | null;
+  channels: ChannelInfo[];
+  annotations: { source: string; total: number; beats: number } | null;
+  /** The clean signal and the noise are stored with this noisy recording. */
+  has_ground_truth: boolean;
+  warnings: string[];
+  metadata: Record<string, unknown>;
+  provenance: Record<string, unknown>[];
+  sources: { path: string; sha256: string }[];
+  already_existed?: boolean;
+}
+
+export interface TraceData {
+  t: number[];
+  y: (number | null)[];
+  decimated: boolean;
+  total_samples: number;
+}
+
+/** Which part of a noisy recording: what was observed, or one of the two signals it is made of. */
+export type SignalComponent = "observed" | "clean" | "noise";
+
+export interface SignalView extends TraceData {
+  component: SignalComponent;
+  fs: number;
+  unit: string;
+  channel_name: string;
+  beats_s: number[];
+  statistics: {
+    minimum: number | null;
+    maximum: number | null;
+    mean: number | null;
+    sd: number | null;
+    missing_samples: number;
+  };
+}
+
+export interface PsdData {
+  f: number[];
+  p: number[];
+  settings: Record<string, number | string>;
+}
+
+export interface Spectrogram {
+  t: number[];
+  f: number[];
+  db: (number | null)[][];
+  settings: Record<string, number | string>;
+}
+
+export interface SpectrogramView {
+  spectrogram: Spectrogram | null;
+  spectrogram_unavailable: string | null;
+}
+
+export interface SpectrumView extends SpectrogramView {
+  amplitude: { f: number[]; a: number[]; decimated: boolean; settings: Record<string, number | string> };
+  psd: PsdData;
+}
+
+export interface Selection {
+  recording_id: string;
+  channel: number;
+  start_s: number;
+  end_s: number | null;
+  missing_policy?: "reject" | "interpolate";
+  paired_reference_id?: string | null;
+}
+
+export interface NoiseComponent {
+  type: string;
+  parameters: Parameters;
+  weight: number;
+  rms_amplitude: number;
+  onset_s: number;
+  duration_s: number | null;
+}
+
+export interface NoiseConfig {
+  label: string;
+  components: NoiseComponent[];
+  level_mode: "snr" | "amplitude";
+  target_snr_db: number | null;
+  snr_definition: "power" | "qrs_amplitude";
+  snr_scope: "segment" | "active";
+}
+
+export interface ReferenceConfig {
+  kind: "sinusoid" | "channel" | "simulated_sensor" | "delayed_input";
+  frequency_hz?: number;
+  channel?: number | null;
+  delay_ms?: number;
+  path?: number[];
+  sensor_noise_ratio?: number;
+  ecg_leakage?: number;
+  noise_component?: number | null;
+}
+
+export interface StepConfig {
+  algorithm: string;
+  parameters: Parameters;
+  reference?: ReferenceConfig | null;
+}
+
+export interface MethodConfig {
+  label: string;
+  steps: StepConfig[];
+}
+
+export interface EvaluationConfig {
+  dc_mode: "remove_mean" | "raw";
+  edge_exclusion_s: number;
+  metrics: string[] | null;
+  qrs_tolerance_ms: number;
+}
+
+export interface NoiseDetails {
+  type: string;
+  name: string;
+  version: string;
+  parameters: Record<string, unknown>;
+  onset_s: number;
+  end_s: number;
+  rms_amplitude: number;
+  peak_amplitude: number;
+  /** Sent when there are several components. */
+  waveform: TraceData | null;
+}
+
+/** The requested SNR against the one measured on noisy minus clean signal. */
+export interface SnrCheck {
+  definition: "power" | "qrs_amplitude";
+  scope: "segment" | "active";
+  target_db: number;
+  measured_db: number;
+  deviation_db: number;
+}
+
+export interface ConditionView {
+  recording_id: string;
+  recording_name: string;
+  origin: "synthetic" | "measured";
+  channel: number;
+  unit: string;
+  fs: number;
+  segment_s: [number, number];
+  noise_label: string;
+  seed: number;
+  reference_kind: string;
+  reference_explanation: string;
+  notes: string[];
+  signal: TraceData;
+  signal_psd: PsdData;
+  reference: TraceData | null;
+  reference_psd: PsdData | null;
+  noise: {
+    waveform: TraceData;
+    psd: PsdData;
+    components: NoiseDetails[];
+    achieved: Record<string, number | null>;
+    /** `null` when amplitudes were set instead of an SNR, and for stored noise. */
+    check: SnrCheck | null;
+    /** The noise came with the recording. */
+    stored: boolean;
+  } | null;
+  beats_s: number[] | null;
+  /** Present when the request asked for spectrograms. */
+  signal_spectrogram?: SpectrogramView;
+  reference_spectrogram?: SpectrogramView | null;
+  noise_spectrogram?: SpectrogramView | null;
+}
+
+export type Metrics = Record<string, number | null>;
+
+export interface StepResult {
+  algorithm: string;
+  name: string;
+  version: string;
+  parameters: Parameters;
+  processing_class: ProcessingClass;
+  diagnostics: Record<string, unknown>;
+  delay_samples: number | null;
+  transient_s: number;
+  reference: { description: string; privileged: boolean; warnings: string[] } | null;
+  elapsed_s: number;
+}
+
+export type ProcessingClass = "causal" | "offline_zero_phase" | "offline_block";
+
+export interface CompletedMethod {
+  label: string;
+  status: "completed";
+  output: TraceData;
+  output_psd: PsdData;
+  /** Output minus reference; `null` without a reference. */
+  residual: TraceData | null;
+  output_spectrogram?: SpectrogramView;
+  traces: Record<string, TraceData>;
+  processing_class: ProcessingClass;
+  uses_privileged_reference: boolean;
+  settling_s: number;
+  elapsed_s: number | null;
+  steps: StepResult[];
+  warnings: string[];
+  input_metrics: Metrics;
+  output_metrics: Metrics;
+  unavailable: Record<string, string>;
+  beat_counts: Record<string, number> | null;
+  band_powers: { band: string; test_power: number; reference_power: number | null }[];
+  evaluation_window_s: [number, number];
+  run_index?: number;
+  reproduced?: boolean;
+}
+
+export interface FailedMethod {
+  label: string;
+  status: "failed";
+  error: { code: string; message: string };
+  run_index?: number;
+}
+
+export type MethodView = CompletedMethod | FailedMethod;
+
+export interface PreviewView {
+  condition: ConditionView;
+  methods: MethodView[];
+}
+
+export type ResponseView =
+  | { label: string; available: true; f: number[]; magnitude_db: number[]; phase_deg: number[] }
+  | { label: string; available: false; reason: string };
+
+export interface QualityRule {
+  feature: string;
+  operator: "below" | "above";
+  threshold: number;
+}
+
+export interface QualityView {
+  condition: ConditionView;
+  windows: {
+    start_s: number;
+    end_s: number;
+    features: Metrics;
+    noise_free: boolean;
+    flagged: boolean | null;
+  }[];
+  screening:
+    | {
+        feature: string;
+        n_windows: number;
+        n_low_quality: number;
+        auc: number | null;
+        direction: "high" | "low" | null;
+        spearman_with_snr: number | null;
+      }[]
+    | null;
+  confusion: {
+    true_flag: number;
+    false_flag: number;
+    missed: number;
+    correct_pass: number;
+    undecided: number;
+    sensitivity: number | null;
+    specificity: number | null;
+  } | null;
+  cautions: string[];
+}
+
+export interface ExperimentConfig {
+  name: string;
+  description: string;
+  recordings: Selection[];
+  noise_conditions: NoiseConfig[];
+  include_clean_condition: boolean;
+  seeds: number[];
+  methods: MethodConfig[];
+  evaluation: EvaluationConfig;
+}
+
+export type ExperimentStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "completed_with_failures"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export interface Experiment {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  status: ExperimentStatus;
+  error: string | null;
+  parent_id: string | null;
+  config: ExperimentConfig;
+  config_digest: string;
+  environment: Record<string, string>;
+  total_runs: number;
+  finished_runs: number;
+  failed_runs: number;
+}
+
+export interface Run {
+  index: number;
+  recording_id: string;
+  selection: Selection;
+  noise_label: string;
+  seed: number;
+  method: string;
+  status: "completed" | "failed";
+  error: { code: string; message: string } | null;
+  reference_kind: string | null;
+  input_metrics: Metrics;
+  output_metrics: Metrics;
+  unavailable: Record<string, string>;
+  processing_class: ProcessingClass | null;
+  uses_privileged_reference: boolean;
+  warnings: string[];
+  input_digest: string | null;
+  output_digest: string | null;
+  elapsed_s: number | null;
+}
+
+export interface SummaryStatistics {
+  n: number;
+  mean: number;
+  sd: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  median: number;
+  minimum: number;
+  maximum: number;
+}
+
+export interface PairedComparison {
+  method: string;
+  baseline: string;
+  unit: string;
+  n: number;
+  mean_difference: number;
+  ci_low: number | null;
+  ci_high: number | null;
+  effect_size_dz: number | null;
+  shapiro_p: number | null;
+  t_test_p: number | null;
+  wilcoxon_p: number | null;
+  t_test_p_holm: number | null;
+  wilcoxon_p_holm: number | null;
+  notes: string[];
+}
+
+export interface SummaryView {
+  metric: MetricInfo;
+  baseline: string | null;
+  confidence: number;
+  conditions: {
+    noise_label: string;
+    unit: "recording" | "seed" | null;
+    methods: {
+      method: string;
+      runs: number;
+      failed: number;
+      without_value: number;
+      summary: SummaryStatistics | null;
+    }[];
+    comparisons: PairedComparison[];
+  }[];
+}
+
+export interface Verification {
+  original_id: string;
+  compared_runs: number;
+  expected_runs: number;
+  identical_runs: number;
+  mismatched_runs: number[];
+  largest_relative_metric_difference: number;
+  environment_changes: Record<string, [string | null, string | null]>;
+  complete: boolean;
+}
