@@ -55,8 +55,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     body = JSON.parse(text);
   } catch {
     // The development proxy answers with an empty 500 or 502 when the backend is not running.
-    throw response.ok
-      ? new ApiError("The backend sent an unreadable answer.", "bad_response", response.status)
+    // Any other text comes from a backend that is running.
+    throw response.ok || text.trim()
+      ? new ApiError(`The backend sent an unreadable answer (status ${response.status}).`, "bad_response", response.status)
       : new ApiError("The backend cannot be reached. Start it and try again.", "offline", response.status);
   }
   if (!response.ok) {

@@ -81,6 +81,13 @@ def settling_samples(sos: FloatArray) -> int:
             f"The design is unstable (largest pole magnitude {radius:.9f}). Lower the order or "
             "move the cutoff away from 0 Hz and from the Nyquist frequency."
         )
+    try:
+        sps.sosfilt_zi(sos)
+    except ValueError as error:
+        raise NumericalInstabilityError(
+            "A cutoff is so close to 0 Hz that double precision cannot tell the pole from a pure "
+            "integrator. Raise the cutoff."
+        ) from error
     if radius < 1e-6:
         return sos.shape[0] * 2
     return math.ceil(math.log(SETTLING_LEVEL) / math.log(radius))

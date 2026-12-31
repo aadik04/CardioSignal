@@ -7,10 +7,12 @@ from pathlib import Path
 from ..errors import NotFoundError
 
 #: Reading order. Files that are not listed follow alphabetically.
-_ORDER = ("getting_started", "architecture", "signal_representation", "mathematical_foundations",
+_ORDER = ("getting_started", "example_workflows", "scientific_assumptions", "architecture",
+          "signal_representation", "mathematical_foundations",
           "noise_models", "algorithms", "adaptive_algorithms", "signal_quality",
           "quality_aware_strategy", "evaluation_metrics", "evaluation_protocol",
-          "example_experiment", "datasets", "reproducibility", "research_roadmap")
+          "example_experiment", "datasets", "reproducibility", "research_readiness",
+          "research_roadmap")
 
 
 def _title(path: Path) -> str:

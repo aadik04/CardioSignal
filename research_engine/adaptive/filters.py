@@ -52,6 +52,8 @@ _REFERENCES = (
 )
 #: Weights beyond this magnitude relative to the signal indicate divergence.
 _DIVERGENCE_FACTOR = 1e6
+#: An estimate this many times larger than the input cannot be the interference in it.
+_EXCESS_FACTOR = 10.0
 
 
 class AdaptiveFilter(Algorithm):
@@ -76,11 +78,20 @@ class AdaptiveFilter(Algorithm):
         warnings = self.precheck(reference, params)
         with np.errstate(over="ignore", invalid="ignore"):
             estimate, weight_norm, weights = self.adapt(x, reference, params)
-        limit = _DIVERGENCE_FACTOR * max(float(np.max(np.abs(x))), 1e-300)
+        largest = max(float(np.max(np.abs(x))), 1e-300)
+        limit = _DIVERGENCE_FACTOR * largest
         if not np.isfinite(estimate).all() or float(np.max(np.abs(estimate))) > limit:
             raise NumericalInstabilityError(
                 f"{self.name} diverged. Reduce the step size (LMS, NLMS) or move the forgetting "
                 "factor towards 1 and shorten the filter (RLS)."
+            )
+        excess = float(np.max(np.abs(estimate))) / largest
+        if excess > _EXCESS_FACTOR:
+            warnings.append(
+                f"The estimated interference reached {excess:.3g} times the largest value of the "
+                "input, so the filter was temporarily unstable. Do not trust the output there. "
+                "Reduce the step size (LMS, NLMS), or shorten the filter or move the forgetting "
+                "factor towards 1 (RLS)."
             )
         error = x - estimate
         convergence = convergence_index(weight_norm, max(1, round(0.25 * fs)))

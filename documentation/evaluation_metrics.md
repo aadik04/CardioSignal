@@ -104,6 +104,15 @@ These metrics need no clean signal, so they also work on real noisy recordings w
 
 **Limits of the detector.** XQRS looks for energy in the usual QRS band, learns its thresholds from the first beats and adapts them. Unusually wide, low or irregular beats and very short segments are difficult for it. There is only this one detector, so results cannot be checked with a second one.
 
+Its performance on the first channel of all 48 MITDB records, without added noise, measured with version 0.7.0:
+
+| Evaluation | Sensitivity | Positive predictive value |
+|---|---|---|
+| Whole records of 30 minutes | 99.2 % | 99.3 % |
+| Separate segments of 30 s | 98.7 % | 99.4 % |
+
+The average hides differences between records. In segments of 30 s, F1 is 0.85 for record 208, 0.88 for 108 and 0.94 for 207, and at least 0.97 for the others. In 4 % of the segments it is below 0.95. **Check the row of the detector for each recording before drawing conclusions from beat metrics, and prefer longer segments.** The detector does not react to the unit or a constant offset. It needs a sampling frequency above 40 Hz. In record 119, F1 fell from 1.00 to 0.96 at 100 Hz and to 0.91 at 60 Hz.
+
 ## Processing time
 
 The time that the steps of a method took, in ms, and the same per minute of signal. Only the computation inside the algorithms counts. Reading data, making noise, building reference inputs, metrics, storage and display are left out. Each method runs once without being timed before its first measurement.

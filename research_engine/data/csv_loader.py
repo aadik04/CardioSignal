@@ -27,7 +27,7 @@ from ..core import (
     check_sampling_frequency,
     count,
 )
-from .validation import signal_warnings
+from .validation import check_amplitudes, signal_warnings
 
 TimeUnit = Literal["s", "ms", "us"]
 _TIME_SCALE: dict[str, float] = {"s": 1.0, "ms": 1e-3, "us": 1e-6}
@@ -167,7 +167,9 @@ def load_csv(
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise DataImportError("The file is not UTF-8 text, so it is not a CSV file.") from error
+        raise DataImportError(
+            "The file is not UTF-8 text. If it is a table, save it as CSV with the encoding "
+            "UTF-8. Special characters such as µ are the usual cause.") from error
     if "\x00" in text:
         raise DataImportError("The file contains binary data, so it is not a CSV file.")
     if origin is None:
@@ -288,6 +290,7 @@ def load_csv(
             raise DataImportError(f"Column '{header[index]}' contains no numbers.")
         if np.isinf(columns[index]).any():
             raise DataImportError(f"Column '{header[index]}' contains infinite values.")
+        check_amplitudes(columns[index], f"Column '{header[index]}'")
     signals = np.column_stack([columns[index] for index in keep])
     truth: GroundTruth | None = None
     if GROUND_TRUTH_MARK in comments:

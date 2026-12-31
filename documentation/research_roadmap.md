@@ -23,6 +23,8 @@ The built-in [quality-aware strategy](quality_aware_strategy.md) is a transparen
 
 Still open are the oracle control, graded instead of abrupt decisions, a reliable indicator of drift, and an evaluation on another database.
 
+The [research readiness report](research_readiness.md) says which parts of the platform are ready for this and which are not.
+
 ## Suggested stages
 
 **1. Understand the baselines.** Begin with the [example experiment](example_experiment.md). Then run the example designs of [Fixed and wavelet filters](algorithms.md#example-designs), first without noise. What does each filter do to a clean ECG? Then explain with the theory which method fails at which noise, and why.

@@ -11,8 +11,10 @@ from ..core import (
     Algorithm,
     AlgorithmDoc,
     DesignFacts,
+    FloatArray,
     FrequencyMark,
     InvalidParameterError,
+    NumericalInstabilityError,
     ParameterSpec,
     ProcessingResult,
 )
@@ -22,6 +24,13 @@ from .common import BAND, HIGH, LOW, critical_frequencies
 _TRANSITION = {"hamming": 3.3, "hann": 3.1, "blackman": 5.5}
 #: Approximate attenuation of the stopband in dB for one pass (Oppenheim & Schafer).
 _ATTENUATION = {"hamming": 53.0, "hann": 44.0, "blackman": 74.0}
+#: Gains above which a design is reported, and above which it is refused.
+_REPORTED_GAIN, _REFUSED_GAIN = 1.1, 10.0
+
+
+def largest_gain(taps: FloatArray) -> float:
+    """Highest magnitude of the frequency response for one pass."""
+    return float(np.max(np.abs(np.fft.rfft(taps, max(8192, 4 * taps.size)))))
 
 
 def kaiser_attenuation(beta: float) -> float:
@@ -82,6 +91,11 @@ class WindowedFIRFilter(Algorithm):
             "The window fixes the attenuation, about 44 dB (Hann), 53 dB (Hamming) or 74 dB "
             "(Blackman). A higher order narrows the transition but does not raise it.",
             "Causal mode delays the signal by order/2 samples.",
+            "The design is scaled to a gain of one at 0 Hz (low-pass, band-stop), at the Nyquist "
+            "frequency (high-pass) or in the middle of the band (band-pass). A band-stop filter "
+            "whose lower edge the order cannot resolve has almost no gain at 0 Hz before scaling, "
+            "so the scaling amplifies everything else. Gains above 1.1 are reported and gains "
+            "above 10 are refused.",
         ),
         implementation="scipy.signal.firwin with FFT convolution (scipy.signal.oaconvolve).",
         references=(
@@ -121,6 +135,17 @@ class WindowedFIRFilter(Algorithm):
                 f"The transition band is about {width:.2f} Hz wide, much wider than the "
                 f"{narrowest:g} Hz cutoff. The filter will not separate that edge; increase the "
                 "order or use an IIR filter for it."
+            )
+        gain = largest_gain(taps)
+        if gain > _REFUSED_GAIN:
+            raise NumericalInstabilityError(
+                f"This design amplifies some frequencies {gain:.3g} times, because its order is "
+                "too low for the lower band edge. Increase the order or raise the lower cutoff."
+            )
+        if gain > _REPORTED_GAIN:
+            warnings.append(
+                f"The filter amplifies some frequencies up to {gain:.3g} times in one pass, "
+                "because its order is too low for the band edges. Increase the order."
             )
         if order >= x.size:
             warnings.append("The filter is longer than the segment; edges dominate the output.")

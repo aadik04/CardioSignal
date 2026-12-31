@@ -94,6 +94,8 @@ the clean signal $s$, the noise $v$ and the noisy signal $x$. The sum holds exac
 
 The metadata contain the complete noise configuration, the seed, the requested and the measured SNR, the engine version and the digest of the source. With them, the same recording can be produced again. Saving the same condition twice under the same name finds the first recording.
 
+Importing a file again also finds the first recording, but only if name, samples, sampling frequency, channel names, units, annotations and dataset agree. After a correction of the unit or a channel name, the import creates a new recording. Delete the wrong one if no experiment uses it.
+
 In the laboratories and in experiments, the stored clean signal is the reference. More noise cannot be added to such a recording. Use the original instead.
 
 If the source was a real recording, "clean" means the recording before noise was added. It contains noise of its own.

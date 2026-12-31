@@ -123,6 +123,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
         return _problem(422, "invalid_request", _validation_message(error))
 
+    @app.exception_handler(Exception)
+    async def internal_error(request: Request, error: Exception) -> JSONResponse:
+        # A programming error. It must be visible as one and not look like a missing backend.
+        logging.getLogger("cardiosignal").error(
+            "%s %s failed", request.method, request.url.path, exc_info=error)
+        return _problem(500, "internal_error",
+                        f"Internal error ({type(error).__name__}). This is a defect of "
+                        "CardioSignal, not of your data. The details are in "
+                        "experiments/logs/backend.log.")
+
     for router in (system.router, recordings.router, analysis.router, designs.router,
                    experiments.router):
         app.include_router(router, prefix="/api")

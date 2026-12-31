@@ -23,6 +23,7 @@ from ..core import (
     InvalidParameterError,
     as_signal,
     check_sampling_frequency,
+    is_constant,
     is_rounding_error,
 )
 from ..filtering import settling_samples
@@ -316,12 +317,13 @@ def _usual_steepest(slope: FloatArray, block: int) -> float:
 def _window_features(x: FloatArray, fs: float, mains: float) -> dict[str, float | None]:
     duration = x.size / fs
     sd = float(np.std(x))
+    varies = not is_constant(x)  # The shape of a distribution of rounding errors means nothing.
     features: dict[str, float | None] = {
         "sd": sd,
         "peak_to_peak": float(np.ptp(x)),
         "noise_sigma": mad_sigma(pywt.dwt(x, "db4")[1]),
-        "kurtosis": float(stats.kurtosis(x, fisher=False)) if sd > 0 else None,
-        "skewness": float(stats.skew(x)) if sd > 0 else None,
+        "kurtosis": float(stats.kurtosis(x, fisher=False)) if varies else None,
+        "skewness": float(stats.skew(x)) if varies else None,
     }
     # One Hann-windowed periodogram: windows are short, so averaging would cost resolution.
     f, p = sps.periodogram(x, fs, window="hann", detrend="constant")

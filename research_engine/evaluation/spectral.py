@@ -118,7 +118,9 @@ def mean_coherence(
     nperseg = round(segment_s * fs)
     if nperseg < 8 or 1 + (x.size - nperseg) // (nperseg - nperseg // 2) < 4:
         return None
-    f, c = sps.coherence(x, y, fs, nperseg=nperseg, noverlap=nperseg // 2)
+    # Undefined where a signal has no power at all. Those frequencies are left out below.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f, c = sps.coherence(x, y, fs, nperseg=nperseg, noverlap=nperseg // 2)
     mask = (f >= low) & (f <= high)
     values = c[mask]
     values = values[np.isfinite(values)]

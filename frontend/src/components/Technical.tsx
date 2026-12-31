@@ -15,7 +15,7 @@ function List({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
     <div>
-      <h4 className="mb-1 text-xs font-medium text-ink-3">{title}</h4>
+      <h3 className="mb-1 text-xs font-medium text-ink-3">{title}</h3>
       <ul className="list-disc space-y-1 pl-4">
         {items.map((item) => (
           <li key={item}>{item}</li>
@@ -35,18 +35,18 @@ export function TechnicalNotes({ doc, version }: { doc: TechnicalDoc; version?: 
       </div>
       {doc.properties.map((item) => (
         <div key={item.label}>
-          <h4 className="mb-1 text-xs font-medium text-ink-3">{item.label}</h4>
+          <h3 className="mb-1 text-xs font-medium text-ink-3">{item.label}</h3>
           <p>{item.text}</p>
         </div>
       ))}
       <List title="Assumptions" items={doc.assumptions} />
       <List title="Known limitations" items={doc.limitations} />
       <div>
-        <h4 className="mb-1 text-xs font-medium text-ink-3">Input</h4>
+        <h3 className="mb-1 text-xs font-medium text-ink-3">Input</h3>
         <p>{doc.inputs}</p>
       </div>
       <div>
-        <h4 className="mb-1 text-xs font-medium text-ink-3">Implementation{version ? `, version ${version}` : ""}</h4>
+        <h3 className="mb-1 text-xs font-medium text-ink-3">Implementation{version ? `, version ${version}` : ""}</h3>
         <p>{doc.implementation}</p>
       </div>
       <List title="References" items={doc.references} />

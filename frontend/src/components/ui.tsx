@@ -3,6 +3,9 @@ import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } f
 import type { ApiError } from "../services/api";
 
 export function PageHeader({ title, lead, actions }: { title: string; lead: ReactNode; actions?: ReactNode }) {
+  useEffect(() => {
+    document.title = `${title} · CardioSignal`.replace(/^CardioSignal · /, "");
+  }, [title]);
   return (
     <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div>

@@ -18,7 +18,7 @@ To measure how much a method damages or repairs an ECG, the undamaged ECG must b
 6. **Read the results.** *Results and Comparisons* shows means with confidence intervals, distributions, courses over the SNR, exact values, paired tests and the signals behind every value. Filters restrict it to some methods, noise types, levels or recordings.
 7. **Repeat and export.** *Repeat* runs the same experiment again and compares it bit by bit. *Package* exports everything in one file that explains itself.
 
-[Example experiment](example_experiment.md) shows all of this with real output.
+[Example experiment](example_experiment.md) shows all of this with real output. [Example workflows](example_workflows.md) describes other tasks, such as working without a clean reference or checking the experiment of someone else.
 
 ## Importing your own data
 
@@ -40,7 +40,7 @@ Remove names, dates of birth and other identifiers before importing. See [Datase
 - A result on a real recording with added noise treats the original as clean, although it contains noise of its own.
 - On a real recording without a clean reference, reconstruction errors cannot be computed. The interface shows *n/a* and the reason.
 
-[Evaluation metrics](evaluation_metrics.md) defines each number and its blind spots. [Evaluation protocol](evaluation_protocol.md) describes how to design a study whose conclusions hold.
+[Evaluation metrics](evaluation_metrics.md) defines each number and its blind spots. [Evaluation protocol](evaluation_protocol.md) describes how to design a study whose conclusions hold. [Scientific assumptions](scientific_assumptions.md) lists what every result rests on.
 
 ## Running from the command line
 

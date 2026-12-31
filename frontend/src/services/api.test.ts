@@ -17,6 +17,11 @@ it("treats the empty answer of the development proxy as unreachable", async () =
   await expect(api.recordings()).rejects.toMatchObject({ code: "offline", status: 502 });
 });
 
+it("does not mistake a failing backend for a missing one", async () => {
+  vi.stubGlobal("fetch", async () => new Response("Internal Server Error", { status: 500 }));
+  await expect(api.recordings()).rejects.toMatchObject({ code: "bad_response", status: 500 });
+});
+
 it("does not turn a cancelled request into an error message", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new DOMException("aborted", "AbortError")));
   await expect(api.recordings()).rejects.not.toBeInstanceOf(ApiError);

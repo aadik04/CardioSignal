@@ -13,11 +13,21 @@ from ..core import FloatArray, IntArray, InvalidParameterError
 DETECTOR = "wfdb.processing.XQRS"
 #: Match window of ANSI/AAMI EC57 for beat comparison.
 DEFAULT_TOLERANCE_MS = 150.0
+#: XQRS filters from 5 to 20 Hz, so the Nyquist frequency must lie above 20 Hz.
+MINIMUM_FS = 40.0
 
 
 def detect_qrs(x: FloatArray, fs: float) -> IntArray:
     """R peak samples found by WFDB's XQRS detector. Empty when nothing is found."""
-    found = processing.xqrs_detect(np.asarray(x, dtype=np.float64), fs, verbose=False)
+    if fs <= MINIMUM_FS:
+        raise InvalidParameterError(
+            f"The beat detector needs a sampling frequency above {MINIMUM_FS:g} Hz, "
+            f"and this signal has {fs:g} Hz."
+        )
+    # XQRS correlates candidates with a template and divides by zero where the signal is flat.
+    # It treats the result as no match, which is right, so this is no reason for a warning.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        found = processing.xqrs_detect(np.asarray(x, dtype=np.float64), fs, verbose=False)
     return np.unique(np.asarray(found, dtype=np.int64))
 
 

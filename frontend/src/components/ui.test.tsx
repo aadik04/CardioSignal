@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { Facts } from "./ui";
+import { Facts, PageHeader } from "./ui";
 
 it("lists several facts of the same kind, such as the files of a WFDB record", () => {
   const errors = vi.spyOn(console, "error");
@@ -8,4 +8,11 @@ it("lists several facts of the same kind, such as the files of a WFDB record", (
   expect(screen.getByText("100.hea")).toBeInTheDocument();
   expect(screen.getByText("100.dat")).toBeInTheDocument();
   expect(errors).not.toHaveBeenCalled();
+});
+
+it("names the page in the title of the browser tab", () => {
+  const { rerender } = render(<PageHeader title="Signal Quality" lead="" />);
+  expect(document.title).toBe("Signal Quality · CardioSignal");
+  rerender(<PageHeader title="CardioSignal" lead="" />);
+  expect(document.title).toBe("CardioSignal");
 });

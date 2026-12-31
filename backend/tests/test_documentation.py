@@ -27,3 +27,12 @@ def test_links_and_formulas(path):
     assert all(line == "$$" for line in fences)
     assert len(fences) % 2 == 0
     assert prose.replace("$$", "").count("$") % 2 == 0
+
+
+def test_the_script_in_the_documentation_works(capsys):
+    text = (ROOT / "documentation" / "example_workflows.md").read_text(encoding="utf-8")
+    code = re.search(r"```python\n(.*?)```", text, flags=re.S)
+    exec(compile(code.group(1), "example_workflows.md", "exec"), {})
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 6
+    assert all(float(line.rsplit(" ", 1)[1]) == 0 for line in lines if "No processing" in line)

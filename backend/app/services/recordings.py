@@ -114,16 +114,20 @@ class RecordingService:
         sources: list[dict[str, str]] | None = None, dataset: str | None = None,
         reuse: bool = True,
     ) -> dict[str, Any]:
-        """Store a recording, or return the one with equal content and name if ``reuse`` is set.
+        """Store a recording, or return an equal one if ``reuse`` is set.
 
+        Equal means the same samples and also the same name, channels, units, annotations and
+        dataset. Otherwise a second import with a corrected unit would return the wrong one.
         Two methods can give equal samples, so filtered signals are never merged: each keeps the
         history that produced it.
         """
         digest = recording.digest()
         with self._lock:
-            existing = self._store.find_recording(digest, recording.name) if reuse else None
-            if existing is not None:
-                return existing | {"already_existed": True}
+            wanted = _identity(_describe("", recording, digest, [], dataset))
+            for existing in self._store.find_recordings(digest, recording.name) if reuse else ():
+                if _identity(existing) == wanted and self._same_annotations(
+                        existing["id"], recording):
+                    return existing | {"already_existed": True}
             recording_id = f"rec_{uuid.uuid4().hex[:12]}"
             sources = list(sources or [])
             if files:
@@ -155,6 +159,16 @@ class RecordingService:
             self._store.add_recording(recording_id, description)
             self._remember(recording_id, recording)
         return description | {"already_existed": False}
+
+    def _same_annotations(self, recording_id: str, recording: Recording) -> bool:
+        """Compare the annotations with those of a stored recording. The caller holds the lock."""
+        path = self._settings.processed / f"{recording_id}.npz"
+        if recording.annotations is None or not path.is_file():
+            return True
+        with np.load(path, allow_pickle=False) as data:
+            return (np.array_equal(data["annotation_samples"], recording.annotations.samples)
+                    and tuple(map(str, data["annotation_symbols"]))
+                    == tuple(recording.annotations.symbols))
 
     # Retrieval
 
@@ -272,6 +286,15 @@ def _directory(text: str) -> Path:
 
 def _storage_name(name: str) -> str:
     return name if is_safe_name(name) else "original.csv"
+
+
+def _identity(description: dict[str, Any]) -> dict[str, Any]:
+    """What must agree, besides samples and name, for two recordings to be the same one."""
+    about = {name: description.get(name) for name in
+             ("origin", "dataset", "annotations", "start_time_s", "is_processed")}
+    about["channels"] = [(item["name"], item["unit"]) for item in description["channels"]]
+    about["warnings"] = list(description.get("warnings", ()))
+    return about
 
 
 def _describe(

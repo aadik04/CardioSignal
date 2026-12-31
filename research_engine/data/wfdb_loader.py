@@ -10,7 +10,7 @@ import numpy as np
 import wfdb
 
 from ..core import Annotations, DataImportError, Recording
-from .validation import signal_warnings
+from .validation import check_amplitudes, signal_warnings
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
 
@@ -163,6 +163,7 @@ def load_wfdb(directory: Path, record_name: str, *, annotator: str | None = "atr
         "base_date": str(info.base_date) if info.base_date else None,
     }
     signals = np.asarray(record.signals.values, dtype=np.float64)
+    check_amplitudes(signals, f"Record {record_name}")
     return Recording(
         name=record_name,
         signals=signals,

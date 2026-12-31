@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { Markdown } from "../components/Markdown";
 import { DIRECTION, MetricExplanation } from "../components/MetricTable";
@@ -134,6 +134,10 @@ export default function Documentation() {
   const list = documents.data ?? [];
   const current = slug ?? list[0]?.slug;
   const entries = [...list.map((item) => ({ slug: item.slug, title: item.title })), { slug: "reference", title: "Reference" }];
+  const title = entries.find((item) => item.slug === current)?.title ?? "Documentation";
+  useEffect(() => {
+    document.title = `${title} · CardioSignal`;
+  }, [title]);
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
       <nav aria-label="Documentation" className="lg:sticky lg:top-18">

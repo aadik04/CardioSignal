@@ -4,6 +4,8 @@ A local research environment for studying how signal processing affects the reli
 
 > **For research and education only.** CardioSignal is not a medical device and has not been clinically validated. It gives no diagnosis and no treatment advice. Do not use a processed ECG for clinical decisions.
 
+**New here?** Install it, follow *First steps*, then read [Scientific assumptions](documentation/scientific_assumptions.md) and the [research readiness report](documentation/research_readiness.md). The report says which parts are verified and which are not ready for research.
+
 ## The problem
 
 ECG recordings made outside ideal conditions contain baseline wander, mains interference, muscle noise and motion artifacts. Filters reduce this noise, but they can also change the waveform that matters: they flatten R peaks, shift the ST segment or add ringing. A cleaner-looking signal is not necessarily a more accurate one.
@@ -53,7 +55,7 @@ After editing Python files, restart the backend. After editing the interface, ru
 4. *Experiment Center*: run them on several recordings, noise levels and seeds. Save, load, copy and repeat designs.
 5. *Results and Comparisons*: tables, charts, statistics, signals and exports, with filters.
 
-[Getting started](documentation/getting_started.md) explains these steps in detail. [Example experiment](documentation/example_experiment.md) shows one complete experiment with its actual output.
+[Getting started](documentation/getting_started.md) explains these steps in detail. [Example experiment](documentation/example_experiment.md) shows one complete experiment with its actual output, and [Example workflows](documentation/example_workflows.md) describes four typical tasks.
 
 ### Importing data
 
@@ -83,6 +85,18 @@ Nothing is downloaded automatically. [Datasets](documentation/datasets.md) descr
 | `mitdb_noise_types.json` | Needs MITDB |
 | `mitdb_electrode_motion.json` | Needs MITDB and NSTDB |
 | `nstdb_paired.json` | Needs MITDB and NSTDB |
+
+### If something does not work
+
+| Problem | Remedy |
+|---|---|
+| *The backend cannot be reached* | Start the backend with the command above and leave its window open |
+| The page is empty or old | Run `npm --prefix frontend run build` again and reload |
+| Port 8765 is in use | Stop the other copy. The port is fixed, because changes are accepted from this address only |
+| *Internal error* | A defect of the program. `experiments/logs/backend.log` has the details |
+| A file is refused | The message says what is wrong. [signal_representation.md](documentation/signal_representation.md) lists the accepted formats |
+
+Your data are in `datasets/` and `experiments/`. For a separate project, start the backend with the environment variable `CARDIOSIGNAL_HOME` set to another folder.
 
 ## Tests
 
@@ -120,6 +134,10 @@ The engine is independent of the interface and can be used from scripts and note
 
 | Topic | Page |
 |---|---|
+| First experiment, step by step | [getting_started.md](documentation/getting_started.md) |
+| Four typical tasks | [example_workflows.md](documentation/example_workflows.md) |
+| Scientific assumptions and their consequences | [scientific_assumptions.md](documentation/scientific_assumptions.md) |
+| What is verified and what is not | [research_readiness.md](documentation/research_readiness.md) |
 | Signal representation and file formats | [signal_representation.md](documentation/signal_representation.md) |
 | Architecture and extension | [architecture.md](documentation/architecture.md) |
 | Sampling, spectra, filters, SNR, synthetic ECG | [mathematical_foundations.md](documentation/mathematical_foundations.md) |
@@ -156,6 +174,7 @@ The engine is independent of the interface and can be used from scripts and note
 | Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
 | Reproduction of a published result | **Not done.** It is stage 2 of the roadmap |
 | Quality-aware strategy with explicit rules, a control and a log of decisions | Implemented as a first version. Its limits are engineering choices |
+| Audit of the whole platform | Done with version 0.7.0. See [research_readiness.md](documentation/research_readiness.md) |
 | Machine learning | **Not included.** Requirements are in the roadmap |
 
 ## Known limitations
@@ -171,6 +190,8 @@ The engine is independent of the interface and can be used from scripts and note
 - Experiments run one at a time in one process. A design is limited to 5000 runs and 2 GB of stored signals.
 - Stored signals need space: about 150 MB for 1000 runs of 30 s. They can be switched off.
 - The program recognises related recordings only for MIT-BIH, NSTDB, its own copies and identical data. State others yourself.
+- The beat detector is weak on recordings with many ventricular beats: on MITDB record 208, F1 is 0.85 in segments of 30 s.
+- Long recordings need memory: about 1.1 GB while importing a CSV file of 56 MB, and 2.3 GB for filtering one channel of 24 hours.
 - The Holm correction does not cover several metrics.
 - Bit-identical repetition can be expected on the same computer with the same versions, not across processors.
 - The program has no login and is meant for one user on one computer. Do not expose its port to a network.

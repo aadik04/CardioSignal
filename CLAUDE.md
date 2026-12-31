@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Instructions for working in the CardioSignal repository. They describe version **0.6.0** (Phases 1 to 5 complete). If this file and the code disagree, the code is right: say so and correct this file.
+Instructions for working in the CardioSignal repository. They describe version **0.7.0** (Phases 1 to 6 complete). If this file and the code disagree, the code is right: say so and correct this file.
 
 ## 1. Purpose
 
@@ -115,6 +115,8 @@ Registered components:
 
 - `api/` holds thin routes under `/api`: `recordings`, `analysis`, `designs`, `experiments` and the system routes. `schemas/` validates, `services/` does the work, `database/store.py` is the only place with SQL.
 - Request models reuse the engine's Pydantic models. Do not define a design twice.
+- A second import returns the stored recording only if channels, units, annotations and dataset agree too.
+- An unexpected exception becomes a 500 with the code `internal_error` and is logged.
 - Errors have the form `{"error": {"code", "message"}}`. `EngineError` becomes 422, `NotFoundError` 404, `ConflictError` 409.
 - Experiments run one at a time in a background thread, with at most 5000 runs per design. An anticipated failure is stored with its run and the experiment continues. Programming errors must surface.
 - Stored runs and experiment definitions are immutable, enforced by SQLite triggers. Do not weaken this.
@@ -234,6 +236,7 @@ Noise models differ: subclass `NoiseModel` from `noise_models/models.py`, declar
 - `tests/` covers the engine, `backend/tests/` the API with a temporary project, and the `*.test.ts` and `*.test.tsx` files in `frontend/src/` the interface with a fake backend. Plotly is mocked, so chart appearance must be checked in the browser.
 - `RuntimeWarning` counts as an error in pytest. Fix the cause instead of filtering it.
 - The real-data tests are skipped unless `CARDIOSIGNAL_PHYSIONET` is set. Report them as skipped, not as passed.
+- `tests/test_audit.py` holds the independent calculations of the Phase 6 audit. Expected values there come from definitions in plain NumPy. Do not replace them by SciPy or engine calls.
 - Never weaken, skip or delete a test to make the suite pass. Report only tests that were run, with their real outcome.
 - Passing tests show that the software computes what it documents. They do **not** validate it scientifically or clinically.
 
@@ -255,7 +258,7 @@ Before calling work finished, run all checks of section 6, build the interface, 
 
 ## 11. Development roadmap
 
-The user gives a detailed brief for each phase. **Do not begin a phase before its brief arrives, and do not run ahead into the next.** Parts of Phase 6 already exist, so compare its brief with the code and close only the gaps.
+The user gives a detailed brief for each phase. **Do not begin a phase before its brief arrives, and do not run ahead into the next.** All six phases are complete. Wait for instructions before starting anything new.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -264,11 +267,11 @@ The user gives a detailed brief for each phase. **Do not begin a phase before it
 | 3. Conventional filtering | Filter families, causal and zero-phase modes, frequency response, metrics, shape of the average beat, error by noise type, processing history | Complete (0.4.0) |
 | 4. Experiments | Experiment management, comparison of algorithms, statistics, export | Complete (0.5.0) |
 | 5. Adaptive processing and quality | Adaptive filters with examined references, quality indicators and score, rule-based quality-aware strategy with a control | Complete (0.6.0) |
-| 6. Consolidation | End-to-end testing, fixes, final documentation, preparation for independent research | Brief pending. Open: reproducing a published result |
+| 6. Consolidation | End-to-end testing, fixes, final documentation, preparation for independent research | Complete (0.7.0). Result: [research_readiness.md](documentation/research_readiness.md) |
 
 These are phases of the *software*. The stages of the *research* are in [research_roadmap.md](documentation/research_roadmap.md).
 
-Known gaps: the oracle control of the quality-aware strategy is not built; its drift rule misses most moderate drift; waves are not delineated in single beats, so there are no clinical intervals; there is only one beat detector; multiple comparisons are not corrected across metrics; multi-segment WFDB, EDF and DICOM files cannot be imported.
+Known gaps: no published result has been reproduced; the oracle control of the quality-aware strategy is not built; its drift rule misses most moderate drift; waves are not delineated in single beats, so there are no clinical intervals; there is only one beat detector; multiple comparisons are not corrected across metrics; multi-segment WFDB, EDF and DICOM files cannot be imported.
 
 ## 12. Working with the user
 

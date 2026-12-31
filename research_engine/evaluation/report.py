@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..core import FloatArray, IntArray, InvalidParameterError, Origin, UnknownComponentError
 from .metrics import METRICS, DcMode, error_signal, waveform_metrics
 from .morphology import SHAPE_METRICS, AverageBeat, compare_average_beats
-from .qrs import DEFAULT_TOLERANCE_MS, compare_beats, detect_qrs
+from .qrs import DEFAULT_TOLERANCE_MS, MINIMUM_FS, compare_beats, detect_qrs
 from .spectral import mean_coherence, power_spectral_density
 
 #: What the reference is, which determines what a reconstruction error means.
@@ -184,8 +184,12 @@ def evaluate(
                 averages = outcome.reference, outcome.test
 
     counts: dict[str, int] | None = None
-    if has_beats and wanted("qrs_sensitivity", "qrs_ppv", "qrs_f1", "qrs_timing_mae_ms",
-                            "qrs_timing_bias_ms"):
+    detection = ("qrs_sensitivity", "qrs_ppv", "qrs_f1", "qrs_timing_mae_ms",
+                 "qrs_timing_bias_ms")
+    if has_beats and fs <= MINIMUM_FS:
+        unavailable |= dict.fromkeys(
+            detection, f"The beat detector needs a sampling frequency above {MINIMUM_FS:g} Hz.")
+    elif has_beats and wanted(*detection):
         assert beats is not None
         comparison = compare_beats(beats, detect_qrs(test, fs), fs,
                                    tolerance_ms=config.qrs_tolerance_ms, window=(i0, i1))

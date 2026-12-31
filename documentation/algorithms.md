@@ -175,6 +175,8 @@ The window fixes the attenuation and the **length** fixes the transition. A long
 
 The order must be even, so that the delay is a whole number of samples. **Defaults:** the Hamming window attenuates below 1 % with a narrow transition.
 
+**Gain of band-stop designs.** The design is scaled so that the gain at 0 Hz is one. If the order is too low to resolve the lower edge, hardly any gain is left at 0 Hz before scaling, and the scaling amplifies all other frequencies. With order 300 at 360 Hz, a stop band from 0.5 to 40 Hz amplifies up to 2.3 times, and one from 0.05 to 40 Hz would amplify 22 times. Gains above 1.1 are reported, gains above 10 are refused. The remedy is a higher order.
+
 ## Notch filter
 
 $$

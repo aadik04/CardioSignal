@@ -161,11 +161,11 @@ class Store:
         rows = self._rows("SELECT description FROM recordings WHERE id = ?", (recording_id,))
         return json.loads(rows[0]["description"]) if rows else None
 
-    def find_recording(self, digest: str, name: str) -> dict[str, Any] | None:
+    def find_recordings(self, digest: str, name: str) -> list[dict[str, Any]]:
         rows = self._rows(
             "SELECT description FROM recordings WHERE digest = ? AND name = ?", (digest, name)
         )
-        return json.loads(rows[0]["description"]) if rows else None
+        return [json.loads(row["description"]) for row in rows]
 
     def recordings_with_digest(self, digest: str) -> list[dict[str, Any]]:
         rows = self._rows("SELECT description FROM recordings WHERE digest = ? "

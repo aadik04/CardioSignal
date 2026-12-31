@@ -149,7 +149,14 @@ class BaselineWander(NoiseModel):
             margin = math.ceil(min(5.0 / high, 600.0) * fs)
             walk = np.cumsum(rng.standard_normal(n + 2 * margin))
             sos = sps.butter(4, high, btype="lowpass", fs=fs, output="sos")
-            return sps.sosfiltfilt(sos, walk)[margin : margin + n], {}
+            try:
+                smooth = sps.sosfiltfilt(sos, walk)
+            except ValueError as error:
+                raise InvalidParameterError(
+                    f"A cutoff of {high:g} Hz is too close to 0 Hz for a random walk at "
+                    f"{fs:g} Hz. Raise the highest frequency."
+                ) from error
+            return smooth[margin : margin + n], {}
         if low > high:
             raise InvalidParameterError("The lowest frequency exceeds the highest frequency.")
         frequencies = rng.uniform(low, high, params["n_sinusoids"])

@@ -108,6 +108,8 @@ If the filter is shorter than the path from the noise source, the missing part s
 
 **The LMS limit uses the mean power of the reference over the segment.** If the noise gets much stronger within it, the local power can exceed what the step allows, and the filter diverges although the step was accepted. NLMS does not have this problem.
 
+**A filter can be unstable for a while and recover.** NLMS with very few weights divides by the present energy of the reference, which can be close to zero. If the estimate exceeds the largest input value more than 10 times, the result carries a warning. The numbers are kept, because the experiment should show the failure.
+
 ## The ECG disturbs the adaptation
 
 For the filter, the ECG is the disturbance. Each QRS complex pushes the weights away from the correct values, and the error this leaves scales with the *ECG*, not with the noise. Two effects follow:

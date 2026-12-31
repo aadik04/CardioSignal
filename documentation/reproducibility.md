@@ -50,6 +50,21 @@ Processing time is a measurement and varies. It is excluded from the comparison.
 
 Experiments store all settings. Those from before version 0.5.0 stored only the settings that were given, but each run lists the ones it used, and a repetition takes them from there. A changed default therefore does not affect a repetition. A changed algorithm does.
 
+## Sources of nondeterminism
+
+These were examined in the audit of version 0.7.0:
+
+| Source | Effect |
+|---|---|
+| Processing time | A measurement. It differs in every run and is left out of comparisons. |
+| Identifiers and time stamps | New for every recording and experiment. They do not enter a calculation, but identifiers of recordings enter the digest of the configuration. |
+| Processor and versions of the libraries | Can change the last digits. The environment is stored, and *Repeat* lists what changed. |
+| Number of threads, hash seed, process | No effect found. Eight methods with five noise types gave identical bits with one and with several threads, in separate processes, and in a second installation. |
+| Order of runs, cancelled or interrupted experiments | No effect. Every run depends only on its own settings. |
+| Repeated package export | The files inside are identical for the same version. |
+
+Repetition on another type of processor has not been tried.
+
 ## Random seeds
 
 A seed is a whole number from 0 to $2^{32}-1$. It goes into NumPy's `PCG64` generator through `SeedSequence`. There is no hidden global state, and nothing is seeded from the clock. *Regenerate with a new seed* in the *Noise Laboratory* only fills in another number, which is then stored like one you typed.
@@ -89,6 +104,16 @@ Version 0.6.0 changed **no** existing algorithm, noise model or metric. Experime
 - two metrics, the RMSE with and without added noise present. They exist only if the noise fills a part of the evaluation window.
 - a longer record of every reference input: source, setup, assumptions and examination.
 - `decisions.csv` in the package.
+
+Version 0.7.0 changed **no** number of a completed run. Experiments made with versions 0.1.0 (405 runs) and 0.5.0 (684 runs) were repeated, and all runs were bit-identical. Some settings that used to run or crash are now refused with an explanation:
+
+| Refused or reported since 0.7.0 | Before |
+|---|---|
+| FIR designs that amplify some frequencies more than 10 times are refused, above 1.1 times a warning is given. This concerns band-stop filters with a lower edge that the order cannot resolve. | Ran, with a warning about the transition width only |
+| Cutoffs so close to 0 Hz that the pole rounds to an integrator are refused | Internal error |
+| Beat metrics at 40 Hz sampling or less are unavailable, with the reason | Internal error |
+| An adaptive filter whose estimate exceeds the input more than 10 times gives a warning | No warning below a factor of a million |
+| Kurtosis and skewness of a window that varies only by rounding are unavailable | A meaningless number |
 
 The digest of a configuration is unchanged for designs without a primary metric and a stated source, if they state the same settings. Since defaults are now written out, a new run of an old design usually has a new digest.
 

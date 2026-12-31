@@ -2,6 +2,9 @@ import json
 
 import numpy as np
 import pytest
+import wfdb
+
+from research_engine.data import load_wfdb
 
 
 def upload(client, content, name="ecg.csv", **data):
@@ -158,3 +161,30 @@ def test_deletion(client, recording, run):
     refused = client.delete(f"/api/recordings/{recording['id']}")
     assert refused.status_code == 409
     assert "reproducible" in refused.json()["error"]["message"]
+
+
+def test_a_corrected_import_does_not_return_the_wrong_recording(client):
+    """Equal samples with another unit, channel name or sampling remark are another recording."""
+    rows = b"\n".join(b"%d" % (i % 7) for i in range(1000))
+    first = upload(client, b"II (V)\n" + rows, fs="250").json()
+    corrected = upload(client, b"II (mV)\n" + rows, fs="250").json()
+    assert not corrected["already_existed"]
+    assert corrected["channels"][0]["unit"] == "mV"
+    renamed = upload(client, b"V5 (mV)\n" + rows, fs="250").json()
+    assert renamed["channels"][0]["name"] == "V5"
+    assert len({item["id"] for item in (first, corrected, renamed)}) == 3
+    again = upload(client, b"II (mV)\n" + rows, fs="250").json()
+    assert again["already_existed"]
+    assert again["id"] == corrected["id"]
+
+
+def test_changed_annotations_make_another_recording(client, wfdb_files):
+    def send():
+        files = [("files", (path.name, path.read_bytes())) for path in wfdb_files.iterdir()]
+        return client.post("/api/recordings/wfdb", files=files).json()[0]
+
+    first = send()
+    assert send()["id"] == first["id"]
+    beats = load_wfdb(wfdb_files, "100").beat_samples()
+    wfdb.wrann("100", "atr", beats + 1, symbol=["N"] * beats.size, write_dir=str(wfdb_files))
+    assert send()["id"] != first["id"]
