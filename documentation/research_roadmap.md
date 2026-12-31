@@ -1,6 +1,6 @@
 # Research roadmap
 
-The platform provides the instruments. The research is still to be done: **no hypothesis has been tested, and there are no findings yet.**
+The platform provides the instruments. The research is still to be done. A first rule-based strategy was compared with its control (see [Quality-aware strategy](quality_aware_strategy.md)), but **the hypothesis is neither confirmed nor refuted, and there are no findings to publish yet.**
 
 ## The working hypothesis
 
@@ -17,9 +17,11 @@ To become testable it needs answers to four questions:
 | Trade-off | Which two metrics, for example RMSE outside QRS against QRS amplitude change? |
 | Varying conditions | Which noise, which SNR range, constant or changing within a recording? |
 
-## Deliberately not included
+## What exists and what does not
 
-A quality-aware adaptive algorithm is **not** built in. It would be the contribution of the paper, and its design is a scientific decision. The platform offers everything around it: quality indicators, adaptive filters, a plugin interface, baselines and evaluation.
+The built-in [quality-aware strategy](quality_aware_strategy.md) is a transparent starting point: fixed rules, fixed limits, three processing steps. It is not the contribution of a paper. Its first comparison answers the four questions above in one way only: six indicators on segments of 8 s, choice of filter, SNR improvement with two secondary metrics, and noise at 12, 6 and 0 dB.
+
+Still open are the oracle control, graded instead of abrupt decisions, a reliable indicator of drift, and an evaluation on another database.
 
 ## Suggested stages
 
@@ -29,12 +31,12 @@ A quality-aware adaptive algorithm is **not** built in. It would be the contribu
 
 **3. Test the indicators.** Which quality indicators follow the true SNR on real recordings, and for which noise types? An adaptive method cannot be better than the indicator that controls it. If none works, that is a finding.
 
-**4. Design the method.** Begin simply, for example with a choice between two filters controlled by one indicator. Implement it as a plugin. Two comparisons are essential:
+**4. Design the method.** Begin with the built-in strategy and change one thing at a time, on development recordings. Implement larger changes as a plugin. Two comparisons are essential:
 
 - An **oracle** that is controlled by the true SNR. If even the oracle does not beat the best fixed method, quality awareness cannot help here.
-- The **same method with fixed strength**. Only the difference to it is due to the adaptation.
+- The **same method with fixed strength**. Only the difference to it is due to the adaptation. The strategy has this control built in (*Decision: always*).
 
-**5. Confirm.** Fix the method and protocol, then run once on recordings that were not used so far. See [Evaluation protocol](evaluation_protocol.md).
+**5. Confirm.** Fix the method and protocol, then run once on recordings that were not used so far. The 14 evaluation records in `experiments/mitdb_split.json` have been used once. See [Evaluation protocol](evaluation_protocol.md).
 
 **6. Write.** Report conditions in which the method is worse.
 

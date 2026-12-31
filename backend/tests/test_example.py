@@ -1,4 +1,4 @@
-"""The numbers printed in documentation/example_experiment.md are the output of its designs."""
+"""The numbers printed in the documentation are the output of the example designs."""
 
 import importlib.util
 import json
@@ -17,9 +17,11 @@ SPEC.loader.exec_module(script)
 DATA = os.environ.get("CARDIOSIGNAL_PHYSIONET", "")
 
 
-def printed_table(section: str) -> dict[tuple[str, str], tuple[float, float, float]]:
+def printed_table(
+        section: str, page: str = "example_experiment"
+) -> dict[tuple[str, str], tuple[float, float, float]]:
     """The first table below a heading: (condition, method) -> mean and confidence limits."""
-    text = (ROOT / "documentation" / "example_experiment.md").read_text(encoding="utf-8")
+    text = (ROOT / "documentation" / f"{page}.md").read_text(encoding="utf-8")
     lines = text.split(f"## {section}\n")[1].splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("|"))
     rows = []
@@ -61,3 +63,33 @@ def test_documented_output_is_reproduced(settings, design, section, units):
         half = margin * values.std() / units**0.5
         measured = (values.mean(), values.mean() - half, values.mean() + half)
         assert measured == pytest.approx(expected, abs=0.0501), (condition, method)
+
+
+@pytest.mark.parametrize(("design", "section", "page", "condition", "methods"), [
+    ("quality_aware_synthetic", "Synthetic signals", "quality_aware_strategy",
+     "Changing noise, 6 dB", 5),
+    ("adaptive_changing_noise", "Example: noise that changes", "adaptive_algorithms",
+     "Muscle noise from 40 to 80 s, 6 dB", 7),
+    pytest.param("quality_aware_mitdb", "Held-out MIT-BIH recordings", "quality_aware_strategy",
+                 "Changing noise, 0 dB", 5, marks=pytest.mark.skipif(
+                     not DATA, reason="CARDIOSIGNAL_PHYSIONET does not name a folder with mitdb/")),
+])
+def test_one_condition_of_the_larger_designs_is_reproduced(
+        settings, design, section, page, condition, methods):
+    """The runs of a condition do not depend on the others, so one is enough to notice changes."""
+    document = json.loads(
+        (ROOT / "experiments" / "configurations" / f"{design}.json").read_text("utf-8"))
+    part = document["experiment"]
+    part["noise_conditions"] = [item for item in part["noise_conditions"]
+                                if item["label"] == condition]
+    part |= {"include_clean_condition": False, "store_signals": False}
+    part["evaluation"] |= {"metrics": ["snr_db", "snr_improvement_db"]}
+    experiment = script.run(document, settings, Path(DATA).expanduser())
+    assert experiment["failed_runs"] == 0
+    runs = pd.read_csv(settings.results / experiment["id"] / "results.csv")
+    means = runs.groupby(["method", "recording_name"]).output_snr_improvement_db.mean()
+    printed = {method: values for (label, method), values in printed_table(section, page).items()
+               if condition.startswith(label)}
+    assert len(printed) == methods
+    for method, (mean, _, _) in printed.items():
+        assert means[method].mean() == pytest.approx(mean, abs=0.0501), method

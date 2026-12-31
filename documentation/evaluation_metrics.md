@@ -45,6 +45,8 @@ SNR, PRDN and RMSE on one recording are the same information in different units.
 |---|---|---|
 | QRS-region RMSE | RMSE within 50 ms of the beats | Wide beats extend further |
 | RMSE outside QRS | RMSE elsewhere: P, ST, T | Does not separate these waves |
+| RMSE while noise is present | RMSE in the time to which noise was added | Exists only if the noise fills a part of the window |
+| RMSE while no noise is present | RMSE in the rest of the time. Caused by the method alone | On real recordings, removing their own noise counts as error |
 | QRS amplitude change | median relative change of the peak-to-peak amplitude | Residual noise raises the amplitude and can hide flattening |
 
 A denoiser that is good outside and bad inside the QRS region has traded one for the other. Always look at both.

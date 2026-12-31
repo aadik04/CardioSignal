@@ -29,6 +29,8 @@ export interface TechnicalDoc {
   limitations: string[];
   implementation: string;
   references: string[];
+  /** Further properties, e.g. convergence and stability. */
+  properties: { label: string; text: string }[];
 }
 
 export interface AlgorithmInfo {
@@ -37,6 +39,8 @@ export interface AlgorithmInfo {
   category: string;
   version: string;
   requires_reference: boolean;
+  /** A reference is examined and used if suitable, but not needed. */
+  optional_reference: boolean;
   /** Superposition holds, so the error can be split by origin. */
   linear: boolean;
   /** Newer algorithms that replace this one. It stays for old experiments. */
@@ -79,8 +83,32 @@ export interface QualityFeatureInfo {
   unit: string;
   formula: string;
   meaning: string;
+  /** What the indicator can reveal. */
+  detects: string;
   limitation: string;
+  /** Fixed settings of the computation. */
+  parameters: string;
   minimum_window_s: number;
+}
+
+export interface ScoreComponent {
+  feature: string;
+  /** Value that counts as 1, and value that counts as 0. */
+  good: number;
+  poor: number;
+  weight: number;
+}
+
+export interface ScoreConfig {
+  components: ScoreComponent[];
+  combine: "mean" | "lowest";
+}
+
+export interface ReferenceFacts {
+  name: string;
+  source: string;
+  setup: string;
+  assumptions: string[];
 }
 
 export interface DatasetInfo {
@@ -103,6 +131,8 @@ export interface Catalogue {
   noise_models: NoiseModelInfo[];
   metrics: MetricInfo[];
   quality_features: QualityFeatureInfo[];
+  quality_score: ScoreConfig;
+  adaptive_references: Record<string, ReferenceFacts>;
   synthetic_parameters: ParameterSpec[];
   reference_kinds: Record<string, string>;
   evidence_categories: Record<string, EvidenceCategory>;
@@ -260,6 +290,52 @@ export interface StepConfig {
   reference?: ReferenceConfig | null;
 }
 
+/** What a reference input shows about itself, measured without ground truth. */
+export interface ReferenceExamination {
+  related: boolean | null;
+  beat_share: number | null;
+  contains_heartbeat: boolean | null;
+  findings: string[];
+}
+
+/** Records of version 0.5 and earlier hold only the first three fields. */
+export interface ReferenceRecord {
+  description: string;
+  privileged: boolean;
+  warnings: string[];
+  type?: string;
+  source?: string;
+  setup?: string;
+  assumptions?: string[];
+  examination?: ReferenceExamination | null;
+}
+
+/** Everything a quality-aware algorithm decided. */
+export interface DecisionRecord {
+  mode: "rules" | "always";
+  overlap_s: number;
+  rules: {
+    id: string;
+    finding: string;
+    action: string | null;
+    consequence: string;
+    kind: "process" | "withhold";
+    conditions: { feature: string; name: string; unit: string; above: number }[];
+  }[];
+  segments: {
+    start_s: number;
+    end_s: number;
+    findings: string[];
+    undecided: string[];
+    actions: string[];
+    reasons: string[];
+    before: Metrics;
+    after: Metrics;
+    change_rms: number;
+  }[];
+  reference: { used: boolean; reason: string; examination: ReferenceExamination | null };
+}
+
 export interface MethodConfig {
   label: string;
   steps: StepConfig[];
@@ -339,7 +415,7 @@ export interface StepResult {
   diagnostics: Record<string, unknown>;
   delay_samples: number | null;
   transient_s: number;
-  reference: { description: string; privileged: boolean; warnings: string[] } | null;
+  reference: ReferenceRecord | null;
   elapsed_s: number;
 }
 
@@ -458,6 +534,23 @@ export interface QualityRule {
   threshold: number;
 }
 
+export interface WindowScore {
+  /** Null if an indicator is unavailable. */
+  value: number | null;
+  qualities: Metrics;
+  weakest: string | null;
+  missing: string[];
+}
+
+export interface ScreeningRow {
+  feature: string;
+  n_windows: number;
+  n_low_quality: number;
+  auc: number | null;
+  direction: "high" | "low" | null;
+  spearman_with_snr: number | null;
+}
+
 export interface QualityView {
   condition: ConditionView;
   windows: {
@@ -466,17 +559,10 @@ export interface QualityView {
     features: Metrics;
     noise_free: boolean;
     flagged: boolean | null;
+    score: WindowScore | null;
   }[];
-  screening:
-    | {
-        feature: string;
-        n_windows: number;
-        n_low_quality: number;
-        auc: number | null;
-        direction: "high" | "low" | null;
-        spearman_with_snr: number | null;
-      }[]
-    | null;
+  screening: ScreeningRow[] | null;
+  score_screening: ScreeningRow | null;
   confusion: {
     true_flag: number;
     false_flag: number;

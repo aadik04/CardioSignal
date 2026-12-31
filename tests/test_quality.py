@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from research_engine.core import InvalidParameterError
 from research_engine.data import generate_ecg
@@ -8,9 +9,13 @@ from research_engine.quality_assessment import (
     FEATURES,
     QualityConfig,
     QualityRule,
+    QualityWindow,
+    ScoreComponent,
+    ScoreConfig,
     confusion,
     flag_windows,
     quality_windows,
+    score_windows,
     screen_features,
 )
 
@@ -140,3 +145,106 @@ class TestScreening:
             window.features["kurtosis"] = 3.0
         result = {item.feature: item for item in screen_features(windows, 10)}["kurtosis"]
         assert (result.auc, result.direction, result.spearman_with_snr) == (0.5, None, None)
+
+
+class TestNoiseIndicators:
+    """Indicators with values that follow from the construction of the signal."""
+
+    T = np.arange(7200) / FS
+
+    def test_baseline_ratio_is_the_ratio_of_the_two_deviations(self):
+        x = 0.3 * np.sin(2 * np.pi * 0.1 * self.T) + 0.5 * np.sin(2 * np.pi * 10 * self.T)
+        assert whole(x)["baseline_ratio"] == pytest.approx(0.6, rel=0.05)
+
+    def test_step_ratio_reacts_to_a_jump_but_not_to_drift(self, ecg):
+        x = ecg.channel(0)[:7200]
+        quiet = whole(x)["step_ratio"]
+        slow = whole(x + 0.5 * np.sin(2 * np.pi * 0.05 * self.T))["step_ratio"]
+        jump = whole(x + 1.0 * (self.T > 10))["step_ratio"]
+        assert jump > 3 * quiet
+        assert slow < 0.6 * jump
+
+    def test_broadband_ratio_leaves_out_the_mains(self, rng):
+        noise = rng.standard_normal(7200)
+        white = whole(noise)["broadband_ratio"]
+        assert white == pytest.approx((180 - 40 - 6) / 180, abs=0.04)
+        ten = np.sin(2 * np.pi * 10 * self.T)
+        assert whole(ten + np.sin(2 * np.pi * 60 * self.T))["broadband_ratio"] < 1e-3
+
+    def test_mains_excess_tells_a_line_from_broadband_noise(self, rng):
+        noise = rng.standard_normal(7200)
+        line = np.sin(2 * np.pi * 60 * self.T)
+        assert abs(whole(noise)["mains_excess_db"]) < 3
+        assert whole(noise + line)["mains_excess_db"] > 10
+        assert whole(noise + line, mains_hz=50)["mains_excess_db"] < 3
+
+    def test_missing_samples_are_counted_from_the_mask(self, ecg):
+        x = ecg.channel(0)[:3600]
+        missing = np.zeros(3600, dtype=bool)
+        missing[:360] = True
+        config = QualityConfig(window_s=10, step_s=10)
+        assert quality_windows(x, FS, config, missing=missing)[0].features[
+            "missing_fraction"] == pytest.approx(0.1)
+
+    def test_ratios_do_not_depend_on_the_unit(self, ecg, rng):
+        x = ecg.channel(0) + 0.05 * rng.standard_normal(ecg.channel(0).size)
+        one, thousand = whole(x), whole(1000 * x)
+        for name in ("baseline_ratio", "step_ratio", "slope_ratio", "broadband_ratio",
+                     "mains_excess_db"):
+            assert thousand[name] == pytest.approx(one[name], rel=1e-6), name
+
+    def test_every_indicator_is_explained(self):
+        for spec in FEATURES.values():
+            assert all((spec.formula, spec.meaning, spec.detects, spec.limitation)), spec.id
+
+
+class TestScore:
+    def window(self, **values):
+        return QualityWindow(0.0, 5.0, dict.fromkeys(FEATURES) | values)
+
+    CONFIG = ScoreConfig(components=[
+        ScoreComponent(feature="baseline_ratio", good=0.0, poor=2.0, weight=3),
+        ScoreComponent(feature="kurtosis", good=10.0, poor=5.0, weight=1)])
+
+    def test_hand_calculated_mean(self):
+        score = score_windows([self.window(baseline_ratio=0.5, kurtosis=6.0)], self.CONFIG)[0]
+        assert score.qualities == pytest.approx({"baseline_ratio": 0.75, "kurtosis": 0.2})
+        assert score.value == pytest.approx((3 * 0.75 + 0.2) / 4)
+        assert score.weakest == "kurtosis"
+
+    def test_values_beyond_the_ends_are_limited(self):
+        score = score_windows([self.window(baseline_ratio=9.0, kurtosis=50.0)], self.CONFIG)[0]
+        assert score.qualities == {"baseline_ratio": 0.0, "kurtosis": 1.0}
+
+    def test_lowest_does_not_hide_one_poor_property(self):
+        config = self.CONFIG.model_copy(update={"combine": "lowest"})
+        score = score_windows([self.window(baseline_ratio=9.0, kurtosis=50.0)], config)[0]
+        assert score.value == 0.0
+
+    def test_a_missing_component_leaves_no_score(self):
+        score = score_windows([self.window(baseline_ratio=0.5)], self.CONFIG)[0]
+        assert score.value is None
+        assert score.missing == ("kurtosis",)
+        assert score.qualities["baseline_ratio"] == 0.75
+
+    def test_noise_lowers_the_default_score(self, ecg, rng):
+        x = ecg.channel(0)
+        config = QualityConfig(window_s=8, step_s=8)
+        clean, noisy = (np.mean([item.value for item in score_windows(
+            quality_windows(signal, FS, config), ScoreConfig())])
+            for signal in (x, x + 0.1 * rng.standard_normal(x.size)))
+        assert 0 <= noisy < clean <= 1
+
+    @pytest.mark.parametrize("component", [
+        {"feature": "unknown", "good": 0, "poor": 1}, {"feature": "sd", "good": 1, "poor": 1},
+        {"feature": "snr_db", "good": 1, "poor": 0},
+        {"feature": "sd", "good": 0, "poor": 1, "weight": 0},
+        {"feature": "sd", "good": float("nan"), "poor": 1}])
+    def test_invalid_components(self, component):
+        with pytest.raises(ValidationError):
+            ScoreConfig(components=[component])
+
+    def test_an_indicator_enters_once(self):
+        item = {"feature": "sd", "good": 0, "poor": 1}
+        with pytest.raises(ValueError, match="only once"):
+            ScoreConfig(components=[item, item])

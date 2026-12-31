@@ -15,6 +15,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core import FloatArray, InvalidParameterError, MissingReferenceError, as_signal
+from .validity import ReferenceExamination, examine_reference
 
 ReferenceKind = Literal["sinusoid", "channel", "simulated_sensor", "delayed_input"]
 
@@ -55,6 +56,43 @@ class ReferenceContext:
     seed: int = 0
 
 
+@dataclass(frozen=True)
+class ReferenceFacts:
+    """What must be known about a kind of reference to judge a result obtained with it."""
+
+    name: str
+    #: Where the samples come from.
+    source: str
+    #: Whether a measuring device stands behind it.
+    setup: str
+    assumptions: tuple[str, ...]
+
+
+REFERENCE_FACTS: dict[str, ReferenceFacts] = {
+    "sinusoid": ReferenceFacts(
+        "Generated mains sinusoid", "Computed from the stated mains frequency",
+        "Generated. It needs no sensor and is available for real recordings.",
+        ("The interference is a sinusoid at the stated frequency. Its amplitude and phase may be "
+         "unknown and change slowly.",
+         "The ECG has little power in a narrow band around that frequency.")),
+    "channel": ReferenceFacts(
+        "Second channel", "Another channel of the same recording",
+        "Recorded together with the signal, as a real auxiliary channel would be.",
+        ("The channel contains the interference, or a filtered version of it.",
+         "The channel contains no ECG. This does not hold for another ECG lead.")),
+    "simulated_sensor": ReferenceFacts(
+        "Simulated noise sensor", "Computed from the noise that was injected",
+        "Simulated. No sensor recorded it, and real recordings do not offer it.",
+        ("A sensor could observe the noise through a linear path with little ECG.",
+         "The noise of the sensor itself is white and independent.")),
+    "delayed_input": ReferenceFacts(
+        "Delayed input", "The noisy signal itself, delayed",
+        "Derived from the input. It needs no sensor and is available for real recordings.",
+        ("The interference stays predictable over the delay, as a narrow line does.",
+         "The ECG is not predictable over the delay. A regular rhythm violates this in part.")),
+}
+
+
 @dataclass
 class ReferenceSignal:
     values: FloatArray
@@ -62,14 +100,38 @@ class ReferenceSignal:
     #: True when the reference was derived from the known injected noise.
     privileged: bool
     warnings: list[str] = field(default_factory=list)
+    kind: ReferenceKind = "sinusoid"
+    #: Measured properties, see :mod:`.validity`.
+    examination: ReferenceExamination | None = None
+
+    def examine(self, primary: FloatArray, fs: float) -> None:
+        """Measure what the two signals reveal, and warn about faults that nothing else says."""
+        self.examination = found = examine_reference(primary, self.values, fs)
+        if found.related is False:
+            self.warnings.append("Reference: " + found.findings[0])
+        # For a delayed input this is known beforehand and already stated.
+        if found.contains_heartbeat and self.kind != "delayed_input":
+            self.warnings.append("Reference: " + found.findings[-1])
 
     def to_dict(self) -> dict[str, Any]:
+        facts = REFERENCE_FACTS[self.kind]
         return {"description": self.description, "privileged": self.privileged,
-                "warnings": self.warnings}
+                "warnings": self.warnings, "kind": self.kind, "type": facts.name,
+                "source": facts.source, "setup": facts.setup,
+                "assumptions": list(facts.assumptions),
+                "examination": self.examination.to_dict() if self.examination else None}
 
 
 def build_reference(config: ReferenceConfig, context: ReferenceContext) -> ReferenceSignal:
     """Create the reference input or explain why it cannot exist."""
+    result = _build(config, context)
+    result.kind = config.kind
+    if not np.isfinite(result.values).all():
+        raise MissingReferenceError("The reference contains missing or infinite samples.")
+    return result
+
+
+def _build(config: ReferenceConfig, context: ReferenceContext) -> ReferenceSignal:
     n, fs = context.signal.size, context.fs
     if config.kind == "sinusoid":
         if config.frequency_hz >= fs / 2:
@@ -110,7 +172,10 @@ def build_reference(config: ReferenceConfig, context: ReferenceContext) -> Refer
             as_signal(context.channel_provider(config.channel), name="reference channel"),
             f"Channel {config.channel} of the same recording", False,
             ["Another ECG lead contains the heartbeat. The filter cancels whatever is correlated "
-             "with the reference, including the ECG."],
+             "with the reference, including the ECG."]
+            + (["The noise was added to the cleaned channel only. The reference channel does not "
+                "contain it, so this filter cannot remove it."] if context.noise is not None
+               else []),
         )
 
     if context.noise is None:

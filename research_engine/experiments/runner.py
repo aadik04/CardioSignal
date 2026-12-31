@@ -67,6 +67,8 @@ class Condition:
     stored_noise: bool = False
     #: The normal beats among ``beats``, which have one common shape and may be averaged.
     normal_beats: IntArray | None = None
+    #: Samples that the recording lacks and that were filled by interpolation.
+    missing: np.ndarray | None = None
 
 
 def build_condition(
@@ -88,6 +90,7 @@ def build_condition(
     i0, i1 = segment_bounds(recording.n_samples, fs, selection.start_s, selection.end_s)
     raw = recording.channel(selection.channel)[i0:i1]
     original, filled = handle_missing(raw, fs, selection.missing_policy)
+    missing = ~np.isfinite(raw)
     provenance: list[dict[str, Any]] = [
         {"operation": "select_segment", "channel": selection.channel, "first_sample": i0,
          "last_sample_exclusive": i1}
@@ -131,7 +134,7 @@ def build_condition(
             selection, recording, fs, recording.units[selection.channel], original, clean, clean,
             "synthetic_clean" if known_exactly else "original_before_added_noise",
             beats, stored, label, seed, (i0, i1), provenance, notes, stored_noise=True,
-            normal_beats=normal_beats,
+            normal_beats=normal_beats, missing=missing,
         )
 
     reference: FloatArray | None
@@ -164,7 +167,7 @@ def build_condition(
     return Condition(
         selection, recording, fs, recording.units[selection.channel], signal, original, reference,
         kind, beats, realisation, noise.label if noise else CLEAN_LABEL, seed, (i0, i1),
-        provenance, notes, check, normal_beats=normal_beats,
+        provenance, notes, check, normal_beats=normal_beats, missing=missing,
     )
 
 
@@ -259,7 +262,8 @@ def run_chain(condition: Condition, method: MethodConfig) -> ChainResult:
     for index, step in enumerate(method.steps):
         algorithm = ALGORITHMS.get(step.algorithm)
         reference_values, reference_info = None, None
-        if step.reference is not None and algorithm.requires_reference:
+        takes_reference = algorithm.requires_reference or algorithm.optional_reference
+        if step.reference is not None and takes_reference:
             context = ReferenceContext(
                 fs=condition.fs,
                 signal=current,
@@ -271,6 +275,7 @@ def run_chain(condition: Condition, method: MethodConfig) -> ChainResult:
                 seed=condition.seed,
             )
             built = build_reference(step.reference, context)
+            built.examine(current, condition.fs)
             reference_values, reference_info = built.values, built.to_dict()
             privileged = privileged or built.privileged
             warnings += [f"Step {index + 1}: {text}" for text in built.warnings]
@@ -322,7 +327,8 @@ def evaluate_signal(
     return evaluate(signal, condition.fs, reference=condition.reference,
                     reference_kind=condition.reference_kind, beats=condition.beats, config=config,
                     normal_beats=condition.normal_beats, unprocessed=condition.signal,
-                    expected_lag=round(delay_samples))
+                    expected_lag=round(delay_samples),
+                    noise_active=condition.noise.active if condition.noise else None)
 
 
 def detector_on_reference(

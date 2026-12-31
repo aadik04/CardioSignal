@@ -10,7 +10,7 @@ from research_engine.evaluation import EvaluationConfig
 from research_engine.experiments import MethodConfig, RecordingSelection
 from research_engine.experiments.analysis import Correction
 from research_engine.noise_models import NoiseConfig
-from research_engine.quality_assessment import QualityConfig, QualityRule
+from research_engine.quality_assessment import QualityConfig, QualityRule, ScoreConfig
 
 
 class Request(BaseModel):
@@ -92,6 +92,8 @@ class QualityRequest(Request):
     seed: int = Field(default=1, ge=0, lt=2**32)
     config: QualityConfig = Field(default_factory=QualityConfig)
     rules: list[QualityRule] = Field(default_factory=list, max_length=20)
+    #: Combined score to compute for every window.
+    score: ScoreConfig | None = None
     #: SNR below which a window counts as low quality. Chosen by the researcher.
     snr_threshold_db: float | None = Field(default=None, allow_inf_nan=False)
 

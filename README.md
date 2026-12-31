@@ -12,7 +12,7 @@ ECG recordings made outside ideal conditions contain baseline wander, mains inte
 
 CardioSignal measures this trade-off under controlled conditions. It adds noise of known type and level to a clean signal, applies competing methods and compares each result with the original. Experiments are stored completely and can be repeated bit by bit.
 
-The working hypothesis is that adaptation guided by signal quality *may* improve the trade-off. **It has not been tested.** The platform does not assume that adaptive methods win, and it contains no research findings.
+The working hypothesis is that adaptation guided by signal quality *may* improve the trade-off. The platform does not assume that adaptive methods win. It contains a first rule-based strategy and a comparison with its control: in changing noise, the two did not differ clearly in SNR improvement ([details](documentation/quality_aware_strategy.md#measured-results)). The hypothesis is neither confirmed nor refuted.
 
 ## Installation
 
@@ -74,6 +74,10 @@ Nothing is downloaded automatically. [Datasets](documentation/datasets.md) descr
 | `example_mitdb.json` | The same design on ten recordings. Needs MITDB |
 | `synthetic_mixed_noise.json` | Synthetic, works immediately |
 | `adaptive_mains_cancellation.json` | Synthetic, works immediately |
+| `adaptive_changing_noise.json` | Synthetic. LMS, NLMS and RLS with a simulated sensor |
+| `quality_aware_synthetic.json` | Synthetic. Strategy, control, fixed, wavelet and adaptive methods |
+| `quality_aware_mitdb.json` | The same comparison on 14 held-out recordings. Needs MITDB, about two minutes |
+| `quality_aware_segments.json` | Segment length and overlap on 29 development recordings. Needs MITDB |
 | `filter_baseline_wander.json`, `filter_powerline.json`, `filter_muscle_noise.json` | Synthetic. Suitable filters for one kind of noise |
 | `filter_fir_iir.json`, `filter_causal_zero_phase.json` | Synthetic. Filter families and processing modes |
 | `mitdb_noise_types.json` | Needs MITDB |
@@ -123,6 +127,7 @@ The engine is independent of the interface and can be used from scripts and note
 | Fixed and wavelet filters | [algorithms.md](documentation/algorithms.md) |
 | Adaptive filters | [adaptive_algorithms.md](documentation/adaptive_algorithms.md) |
 | Signal quality | [signal_quality.md](documentation/signal_quality.md) |
+| Quality-aware strategy and its results | [quality_aware_strategy.md](documentation/quality_aware_strategy.md) |
 | Metrics and statistics | [evaluation_metrics.md](documentation/evaluation_metrics.md) |
 | Designing a study | [evaluation_protocol.md](documentation/evaluation_protocol.md) |
 | Example experiment with output | [example_experiment.md](documentation/example_experiment.md) |
@@ -141,16 +146,16 @@ The engine is independent of the interface and can be used from scripts and note
 | Frequency response with phase, delay and measured edges | Implemented |
 | Filtered recordings stored with their history | Implemented |
 | Origin of the error by noise type, for linear methods | Implemented |
-| LMS, NLMS, RLS with four kinds of reference | Implemented |
-| 28 metrics including the shape of the average beat, processing time | Implemented |
+| LMS, NLMS, RLS with four kinds of reference, which are examined and recorded | Implemented |
+| 30 metrics including the shape of the average beat, processing time | Implemented |
 | Statistics by independent source, paired comparisons, three categories of evidence | Implemented |
-| Signal-quality indicators, user-defined rules, screening | Implemented |
+| 19 signal-quality indicators, user-defined rules, transparent score, screening | Implemented |
 | Designs that can be saved, reviewed and exchanged | Implemented |
 | Experiments, stored signals, repetition, verification, export as a package | Implemented |
 | Tables, bar charts, box plots, courses over SNR, comparison by noise type, filters | Implemented |
 | Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
 | Reproduction of a published result | **Not done.** It is stage 2 of the roadmap |
-| Quality-aware adaptive algorithm | **Not included.** It is the subject of the research |
+| Quality-aware strategy with explicit rules, a control and a log of decisions | Implemented as a first version. Its limits are engineering choices |
 | Machine learning | **Not included.** Requirements are in the roadmap |
 
 ## Known limitations
@@ -159,7 +164,9 @@ The engine is independent of the interface and can be used from scripts and note
 - On real recordings with added noise, the noise already present counts as signal.
 - Beat metrics judge denoiser and beat detector together. The detector's errors on the clean reference are shown for comparison. Only one detector is available.
 - Wave shapes are measured on the average beat only. Waves are not delineated, so there are no clinical intervals.
-- For wavelet and adaptive methods, the remaining error cannot be split by noise type. Test each type alone.
+- The quality-aware strategy often misses baseline drift and does not process electrode motion.
+- The examination of a reference input misses the ECG in it when the noise is strong.
+- For wavelet, adaptive and quality-aware methods, the remaining error cannot be split by noise type. Test each type alone.
 - Multi-segment WFDB records, records with several sampling frequencies, EDF and DICOM cannot be imported.
 - Experiments run one at a time in one process. A design is limited to 5000 runs and 2 GB of stored signals.
 - Stored signals need space: about 150 MB for 1000 runs of 30 s. They can be switched off.

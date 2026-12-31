@@ -83,6 +83,13 @@ Version 0.5.0 changed **no** signal and no metric of a run. An experiment of 390
 | Pairs are formed run by run | Different mean differences if one of the two methods failed in some runs |
 | Every method runs once before it is timed | The first processing time no longer contains one-time costs |
 
+Version 0.6.0 changed **no** existing algorithm, noise model or metric. Experiments made with version 0.1.0 (405 runs) and 0.4.0 (15 runs) were repeated, and all runs were bit-identical. The printed tables of version 0.5.0 are reproduced. New are:
+
+- the algorithm `quality_aware`, version 1.0.0, and six quality indicators.
+- two metrics, the RMSE with and without added noise present. They exist only if the noise fills a part of the evaluation window.
+- a longer record of every reference input: source, setup, assumptions and examination.
+- `decisions.csv` in the package.
+
 The digest of a configuration is unchanged for designs without a primary metric and a stated source, if they state the same settings. Since defaults are now written out, a new run of an old design usually has a new digest.
 
 The digest of a configuration contains the identifiers of the recordings, which every project assigns itself. It can be compared **within one project** only. To compare experiments of two projects, use the design files and the digests of the input and output signals, which every row of the run table contains.
@@ -122,6 +129,7 @@ It is meant to be understood without CardioSignal:
 | `design.json` | The design with all settings |
 | `results.json` | Everything stored, with the reason for every missing value |
 | `runs.csv`, `summary.csv`, `comparisons.csv` | Runs, statistics, paired comparisons |
+| `decisions.csv` | Only with a quality-aware method: every segment with findings, steps, reasons and indicators |
 | `columns.csv` | Meaning and unit of every column |
 | `figures/` | Figures of the primary metric |
 | `signals/` | Optional. Input and output of every run in full precision |

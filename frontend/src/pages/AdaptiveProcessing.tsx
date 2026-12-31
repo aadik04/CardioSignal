@@ -17,8 +17,8 @@ import type { MethodConfig } from "../types/api";
 import { clone, METHOD_PRESETS, uniqueLabel } from "../utils/defaults";
 import { MAX_PREVIEW, validLabels } from "./FilteringLab";
 
-const ADAPTIVE = ["Adaptive"];
-const INITIAL = METHOD_PRESETS.filter((preset) => preset.label.endsWith("mains canceller"));
+const ADAPTIVE = ["Adaptive", "Quality-aware"];
+const INITIAL = METHOD_PRESETS.filter((preset) => ["RLS mains canceller", "NLMS mains canceller", "Quality-aware strategy"].includes(preset.label));
 
 function Principle() {
   return (
@@ -48,7 +48,7 @@ export function AdaptiveProcessing() {
     <>
       <PageHeader
         title="Adaptive Processing"
-        lead="LMS, normalised LMS and RLS filters that learn from a reference input. Whether they beat fixed filters is an open question for your experiments."
+        lead="Filters that learn from a reference input, and a rule-based strategy that chooses the processing by measured signal quality. Whether they beat fixed filters is an open question for your experiments."
         actions={
           <Button
             disabled={room < methods.length || !validLabels(methods)}
@@ -84,7 +84,7 @@ export function AdaptiveProcessing() {
         <LabLayout
           controls={
             <>
-              <Panel title="Adaptive filters">
+              <Panel title="Methods">
                 <MethodList methods={methods} onChange={setMethods} maximum={4} categories={ADAPTIVE} roles={methods.map((_, index) => methodRole(index))} />
               </Panel>
               <Panel title="Input">
@@ -104,6 +104,19 @@ export function AdaptiveProcessing() {
           <Panel>
             <Details summary="How an adaptive canceller works">
               <Principle />
+            </Details>
+            <Details summary="How the quality-aware strategy decides">
+              <div className="max-w-[80ch] space-y-3 text-[13px] text-ink-2">
+                <p>
+                  The signal is divided into overlapping segments. In each one, quality indicators are compared with limits. A narrow line at the mains frequency calls for a notch filter, strong drift for a high-pass, and broadband noise for a low-pass. If no limit is exceeded, the segment is left as it is.
+                </p>
+                <p>
+                  The limits are values that 5 % of the segments of 29 MIT-BIH recordings exceed without added noise. They are initial engineering choices, not proven optimal decisions. The Decisions view shows what was done in every segment and why.
+                </p>
+                <p>
+                  To see what the quality awareness itself contributes, compare the strategy with its control that applies the same steps everywhere.
+                </p>
+              </div>
             </Details>
           </Panel>
           {!validLabels(methods) && <Notice kind="warning">Every method needs its own label.</Notice>}

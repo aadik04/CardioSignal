@@ -162,6 +162,44 @@ def run_table(experiment: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
     return rows, columns
 
 
+# One row per segment that a quality-aware method judged
+
+DECISION_COLUMNS = (
+    "run_index", "method", "noise_label", "seed", "recording_name", "step", "algorithm",
+    "decision_mode", "segment", "start_s", "end_s", "findings", "undecided", "actions", "reasons",
+    "indicators_before", "indicators_after", "limits", "change_rms",
+)
+
+
+def decision_rows(runs: Sequence[Mapping[str, Any]],
+                  facts: Mapping[str, RecordingFacts]) -> list[dict[str, Any]]:
+    """Every decision of every run. Empty if no method decides anything."""
+    rows = []
+    for run in runs:
+        for number, step in enumerate(run["steps"] or (), 1):
+            record = step["diagnostics"].get("decisions")
+            if record is None:
+                continue
+            limits = json.dumps({item["feature"]: item["above"] for rule in record["rules"]
+                                 for item in rule["conditions"]})
+            for index, segment in enumerate(record["segments"], 1):
+                rows.append({
+                    "run_index": run["index"], "method": run["method"],
+                    "noise_label": run["noise_label"], "seed": run["seed"],
+                    "recording_name": facts[run["recording_id"]].name, "step": number,
+                    "algorithm": step["algorithm"], "decision_mode": record["mode"],
+                    "segment": index, "start_s": segment["start_s"], "end_s": segment["end_s"],
+                    "findings": "+".join(segment["findings"]),
+                    "undecided": "+".join(segment["undecided"]),
+                    "actions": "+".join(segment["actions"]),
+                    "reasons": " ".join(segment["reasons"]),
+                    "indicators_before": json.dumps(segment["before"]),
+                    "indicators_after": json.dumps(segment["after"]),
+                    "limits": limits, "change_rms": segment["change_rms"],
+                })
+    return rows
+
+
 # Tables of statistics
 
 SUMMARY_COLUMNS = (
@@ -294,6 +332,30 @@ _COMPARISON_COLUMNS = {
     "notes": ("", "Limits of the comparison."),
 }
 
+_DECISION_COLUMNS = {
+    "run_index": _RUN_COLUMNS["run_index"],
+    "method": _RUN_COLUMNS["method"],
+    "noise_label": _RUN_COLUMNS["noise_label"],
+    "seed": _RUN_COLUMNS["seed"],
+    "recording_name": _RUN_COLUMNS["recording_name"],
+    "step": ("", "Position of the deciding algorithm in the method, from 1."),
+    "algorithm": ("", "Identifier of the algorithm."),
+    "decision_mode": ("", "rules: processed where the rules say so. always: the same steps "
+                          "everywhere, as a control."),
+    "segment": ("", "Number of the segment, from 1."),
+    "start_s": ("s", "Start of the segment, counted from the start of the processed signal."),
+    "end_s": ("s", "End of the segment. Neighbouring segments overlap."),
+    "findings": ("", "Rules whose limits are exceeded, joined by +."),
+    "undecided": ("", "Rules that need an indicator which is unavailable here."),
+    "actions": ("", "Steps that were applied, in this order."),
+    "reasons": ("", "The reasons in words, with measured values and limits."),
+    "indicators_before": ("JSON", "Quality indicators before the steps."),
+    "indicators_after": ("JSON", "The same after the steps. Lower values do not prove that the "
+                                 "ECG was preserved."),
+    "limits": ("JSON", "Limits of the indicators."),
+    "change_rms": ("signal unit", "RMS of output minus input in the segment."),
+}
+
 
 def _explain_run_column(name: str) -> tuple[str, str]:
     if name in _RUN_COLUMNS:
@@ -318,12 +380,15 @@ def _explain_run_column(name: str) -> tuple[str, str]:
     raise KeyError(name)
 
 
-def column_guide(run_columns: Sequence[str]) -> str:
+def column_guide(run_columns: Sequence[str], decisions: bool = False) -> str:
     """The meaning of every column in the exported tables."""
     rows = [{"file": "runs.csv", "column": name, "unit": unit, "meaning": text}
             for name in run_columns for unit, text in [_explain_run_column(name)]]
-    for file, columns, texts in (("summary.csv", SUMMARY_COLUMNS, _SUMMARY_COLUMNS),
-                                 ("comparisons.csv", COMPARISON_COLUMNS, _COMPARISON_COLUMNS)):
+    tables = [("summary.csv", SUMMARY_COLUMNS, _SUMMARY_COLUMNS),
+              ("comparisons.csv", COMPARISON_COLUMNS, _COMPARISON_COLUMNS)]
+    if decisions:
+        tables.append(("decisions.csv", DECISION_COLUMNS, _DECISION_COLUMNS))
+    for file, columns, texts in tables:
         rows += [{"file": file, "column": name, "unit": texts[name][0], "meaning": texts[name][1]}
                  for name in columns]
     return write_table(rows, ("file", "column", "unit", "meaning"))
@@ -334,7 +399,7 @@ def column_guide(run_columns: Sequence[str]) -> str:
 
 def _overview(experiment: Mapping[str, Any], analyses: Sequence[MetricAnalysis],
               facts: Mapping[str, RecordingFacts], baseline: str | None,
-              signals: bool) -> str:
+              signals: bool, decisions: bool) -> str:
     config = experiment["config"]
     evaluation = config["evaluation"]
     categories = list(dict.fromkeys(group.category for item in analyses
@@ -384,6 +449,8 @@ def _overview(experiment: Mapping[str, Any], analyses: Sequence[MetricAnalysis],
         "| `runs.csv` | One row per run. |",
         "| `summary.csv` | Statistics per metric, condition and method. |",
         "| `comparisons.csv` | Paired comparisons with the baseline. |",
+        *(["| `decisions.csv` | What the quality-aware methods decided for every segment, and "
+           "why. |"] if decisions else []),
         "| `columns.csv` | Meaning and unit of every column. |",
         "| `figures/` | Figures of the primary metric, or of the SNR improvement. |",
     ]
@@ -424,17 +491,20 @@ def write_package(
 ) -> None:
     """Write the ZIP archive. ``signals`` maps names in the archive to stored files."""
     rows, columns = run_table(experiment, runs, facts)
+    decisions = decision_rows(runs, facts)
     primary = experiment["config"].get("primary_metric") or "snr_improvement_db"
     # A fixed time stamp keeps repeated exports of the same results identical.
     stamp = (2026, 1, 1, 0, 0, 0)
     texts: dict[str, str | bytes] = {
-        "README.md": _overview(experiment, analyses, facts, baseline, signals is not None),
+        "README.md": _overview(experiment, analyses, facts, baseline, signals is not None,
+                               bool(decisions)),
         "design.json": design,
         "results.json": results,
         "runs.csv": write_table(rows, columns),
         "summary.csv": summary_table(analyses),
         "comparisons.csv": comparison_table(analyses),
-        "columns.csv": column_guide(columns),
+        **({"decisions.csv": write_table(decisions, DECISION_COLUMNS)} if decisions else {}),
+        "columns.csv": column_guide(columns, bool(decisions)),
         **_figures(analyses, primary, f"Experiment {experiment['id']}."),
     }
     if signals is not None:

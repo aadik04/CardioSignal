@@ -32,6 +32,8 @@ class AlgorithmDoc:
     limitations: tuple[str, ...]
     implementation: str
     references: tuple[str, ...] = ()
+    #: Further properties as heading and text, e.g. convergence and stability.
+    properties: tuple[tuple[str, str], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +44,7 @@ class AlgorithmDoc:
             "limitations": list(self.limitations),
             "implementation": self.implementation,
             "references": list(self.references),
+            "properties": [{"label": label, "text": text} for label, text in self.properties],
         }
 
 
@@ -103,6 +106,8 @@ class Algorithm(ABC):
     parameters: ClassVar[tuple[ParameterSpec, ...]] = ()
     doc: ClassVar[AlgorithmDoc]
     requires_reference: ClassVar[bool] = False
+    #: The algorithm can use a reference input but works without one.
+    optional_reference: ClassVar[bool] = False
     minimum_length: ClassVar[int] = 16
     #: Whether the output is a linear function of the input, boundaries included. Only then can
     #: the remaining error be split exactly into distortion and the residue of each noise source.
@@ -131,7 +136,7 @@ class Algorithm(ABC):
         resolved = self.resolve(params)
         self.check(resolved, fs)
         ref: FloatArray | None = None
-        if self.requires_reference:
+        if self.requires_reference or (self.optional_reference and reference is not None):
             if reference is None:
                 raise MissingReferenceError(
                     f"{self.name} estimates interference from a separate reference input. "
@@ -196,6 +201,7 @@ class Algorithm(ABC):
             "category": self.category,
             "version": self.version,
             "requires_reference": self.requires_reference,
+            "optional_reference": self.optional_reference,
             "linear": self.linear,
             "superseded_by": list(self.superseded_by),
             "parameters": [spec.to_dict() for spec in self.parameters],

@@ -98,6 +98,8 @@ export const METHOD_PRESETS: MethodConfig[] = [
       },
     ],
   },
+  { label: "Quality-aware strategy", steps: [{ algorithm: "quality_aware", parameters: {} }] },
+  { label: "Same steps everywhere (control)", steps: [{ algorithm: "quality_aware", parameters: { decision: "always" } }] },
 ];
 
 /** Add a number to a label that is already taken. */

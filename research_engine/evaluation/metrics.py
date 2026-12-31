@@ -113,6 +113,19 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
                r"\sqrt{\operatorname{mean}_{|n-r_k| > 50\,ms} e^2}",
                "RMSE outside the QRS windows, covering P wave, ST segment and T wave.",
                "Does not separate the individual waves."),
+    MetricSpec("noisy_part_rmse", "RMSE while noise is present", "signal", "lower", "reference",
+               r"\sqrt{\operatorname{mean}_{n \in A} e^2},\quad "
+               r"A = \{n : \text{noise was added}\}",
+               "RMSE in the time to which noise was added. With noise that comes and goes, it "
+               "shows how much a method removes when it is needed.",
+               "Exists only if the added noise fills a part of the evaluation window. The offset "
+               "is that of the whole window."),
+    MetricSpec("quiet_part_rmse", "RMSE while no noise is present", "signal", "lower", "reference",
+               r"\sqrt{\operatorname{mean}_{n \notin A} e^2}",
+               "RMSE in the time without added noise. Everything here was caused by the method, "
+               "so it shows the price of processing a signal that did not need it.",
+               "A real recording contains noise of its own, and removing that counts as error "
+               "here. Exists only if the added noise leaves a part of the window free."),
     MetricSpec("qrs_amplitude_error_percent", "QRS amplitude change", "%", "zero",
                "reference+beats",
                r"100\,\operatorname{median}_k\!\left(\frac{A_{pp}(\hat s,k)}{A_{pp}(s,k)}-1"

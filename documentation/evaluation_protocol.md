@@ -4,7 +4,7 @@ A protocol for comparing denoising methods with CardioSignal so that the conclus
 
 ## 1. State one question
 
-Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 28 metrics, several noise levels and several methods, some comparison will look favourable by chance. Set the primary metric in the *Experiment Center*. It is stored with the experiment, so everyone can see that it was chosen before the results.
+Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 30 metrics, several noise levels and several methods, some comparison will look favourable by chance. Set the primary metric in the *Experiment Center*. It is stored with the experiment, so everyone can see that it was chosen before the results.
 
 A suitable form: *"For recorded electrode motion between 0 and 12 dB (QRS-amplitude definition), does method A give a lower QRS-region RMSE than method B, averaged over recordings?"*
 
@@ -21,7 +21,7 @@ Go through the levels in this order. A method that fails on one level need not b
 
 ## 3. Separate development and test data
 
-Tune parameters on one set of recordings and report on another, split by **person**. MIT-BIH records 201 and 202 come from one person. Parameters that were tuned on the test recordings make every method look better than it is, and the most adjustable method the most.
+Tune parameters on one set of recordings and report on another, split by **person**. `experiments/mitdb_split.json` holds the division used for the [quality-aware strategy](quality_aware_strategy.md). Its evaluation records have been used once. MIT-BIH records 201 and 202 come from one person. Parameters that were tuned on the test recordings make every method look better than it is, and the most adjustable method the most.
 
 Tune every method with equal effort. A tuned new method against a baseline with default settings is not a fair comparison.
 

@@ -8,6 +8,7 @@ import { LabLayout } from "../components/LabLayout";
 import { NoRecording } from "../components/NoRecording";
 import { NoiseSummary } from "../components/NoiseSummary";
 import { NumberField } from "../components/NumberField";
+import { ScoreEditor, ScorePanel } from "../components/QualityScore";
 import { SegmentPicker } from "../components/SegmentPicker";
 import { Formula } from "../components/Technical";
 import { Button, ErrorNotice, Facts, IconButton, Loading, Notice, PageHeader, Panel, Select } from "../components/ui";
@@ -15,8 +16,20 @@ import { useRange } from "../hooks/useRange";
 import { useRequest } from "../hooks/useRequest";
 import { useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
-import type { QualityFeatureInfo, QualityRule, QualityView } from "../types/api";
+import type { QualityFeatureInfo, QualityRule, QualityView, ScoreConfig } from "../types/api";
 import { number, unitLabel } from "../utils/format";
+
+/** What an indicator measures, shows and misses. */
+export function IndicatorNotes({ info }: { info: QualityFeatureInfo }) {
+  return (
+    <>
+      <p>{info.meaning}</p>
+      <p><span className="text-ink-3">Can detect: </span>{info.detects}</p>
+      <p><span className="text-ink-3">Limitation: </span>{info.limitation}</p>
+      {info.parameters && <p><span className="text-ink-3">Settings: </span>{info.parameters}</p>}
+    </>
+  );
+}
 
 function RuleEditor({ rules, onChange, features }: { rules: QualityRule[]; onChange: (rules: QualityRule[]) => void; features: QualityFeatureInfo[] }) {
   const change = (index: number, part: Partial<QualityRule>) => onChange(rules.map((rule, i) => (i === index ? { ...rule, ...part } : rule)));
@@ -152,9 +165,10 @@ export function SignalQuality() {
   const [config, setConfig] = useState({ window_s: 5, step_s: 2.5, mains_hz: 60 });
   const [rules, setRules] = useState<QualityRule[]>([]);
   const [limit, setLimit] = useState<number | null>(null);
+  const [score, setScore] = useState<ScoreConfig | null>(null);
   const [feature, setFeature] = useState("high_frequency_ratio");
   const [range, setRange] = useRange(JSON.stringify(selection));
-  const body = selection && { selection, noise: noiseEnabled ? noise : null, seed, config, rules, snr_threshold_db: limit };
+  const body = selection && { selection, noise: noiseEnabled ? noise : null, seed, config, rules, score, snr_threshold_db: limit };
   const request = useRequest(body && JSON.stringify(body), (signal) => api.quality(body!, signal), 250);
   const view = request.data;
   const features = catalogue?.quality_features ?? [];
@@ -200,6 +214,11 @@ export function SignalQuality() {
               <Panel title="Flagging rules">
                 <RuleEditor rules={rules} onChange={setRules} features={features.filter((item) => item.id !== "snr_db")} />
               </Panel>
+              {catalogue && (
+                <Panel title="Combined score">
+                  <ScoreEditor value={score} onChange={setScore} preset={catalogue.quality_score} features={features} />
+                </Panel>
+              )}
               <Panel title="Check against the true SNR">
                 <NumberField label="Low quality below" unit="dB" value={limit} nullable emptyText="off" onChange={setLimit} help="Needs a clean reference: a synthetic signal, added noise or a paired clean recording. Choose the limit that matters for your question." />
               </Panel>
@@ -244,15 +263,12 @@ export function SignalQuality() {
                       <div className="overflow-x-auto text-ink">
                         <Formula tex={info.formula} block />
                       </div>
-                      <p>{info.meaning}</p>
-                      <p>
-                        <span className="text-ink-3">Limitation: </span>
-                        {info.limitation}
-                      </p>
+                      <IndicatorNotes info={info} />
                     </div>
                   )}
                 </div>
               </Panel>
+              {score && view.windows[0]?.score && <ScorePanel view={view} config={score} features={features} range={range} onRange={setRange} loading={request.loading} />}
               {view.screening && limit !== null && <Screening view={view} features={features} threshold={limit} />}
               <Panel title="All windows" flush>
                 <WindowTable view={view} features={features} unit={unit} />

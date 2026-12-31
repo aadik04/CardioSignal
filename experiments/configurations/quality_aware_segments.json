@@ -1,0 +1,420 @@
+{
+  "recordings": {
+    "100": {
+      "wfdb": "mitdb/100",
+      "dataset": "mitdb"
+    },
+    "101": {
+      "wfdb": "mitdb/101",
+      "dataset": "mitdb"
+    },
+    "103": {
+      "wfdb": "mitdb/103",
+      "dataset": "mitdb"
+    },
+    "105": {
+      "wfdb": "mitdb/105",
+      "dataset": "mitdb"
+    },
+    "106": {
+      "wfdb": "mitdb/106",
+      "dataset": "mitdb"
+    },
+    "108": {
+      "wfdb": "mitdb/108",
+      "dataset": "mitdb"
+    },
+    "109": {
+      "wfdb": "mitdb/109",
+      "dataset": "mitdb"
+    },
+    "111": {
+      "wfdb": "mitdb/111",
+      "dataset": "mitdb"
+    },
+    "112": {
+      "wfdb": "mitdb/112",
+      "dataset": "mitdb"
+    },
+    "113": {
+      "wfdb": "mitdb/113",
+      "dataset": "mitdb"
+    },
+    "114": {
+      "wfdb": "mitdb/114",
+      "dataset": "mitdb"
+    },
+    "115": {
+      "wfdb": "mitdb/115",
+      "dataset": "mitdb"
+    },
+    "116": {
+      "wfdb": "mitdb/116",
+      "dataset": "mitdb"
+    },
+    "117": {
+      "wfdb": "mitdb/117",
+      "dataset": "mitdb"
+    },
+    "118": {
+      "wfdb": "mitdb/118",
+      "dataset": "mitdb"
+    },
+    "119": {
+      "wfdb": "mitdb/119",
+      "dataset": "mitdb"
+    },
+    "122": {
+      "wfdb": "mitdb/122",
+      "dataset": "mitdb"
+    },
+    "123": {
+      "wfdb": "mitdb/123",
+      "dataset": "mitdb"
+    },
+    "124": {
+      "wfdb": "mitdb/124",
+      "dataset": "mitdb"
+    },
+    "201": {
+      "wfdb": "mitdb/201",
+      "dataset": "mitdb"
+    },
+    "203": {
+      "wfdb": "mitdb/203",
+      "dataset": "mitdb"
+    },
+    "205": {
+      "wfdb": "mitdb/205",
+      "dataset": "mitdb"
+    },
+    "207": {
+      "wfdb": "mitdb/207",
+      "dataset": "mitdb"
+    },
+    "208": {
+      "wfdb": "mitdb/208",
+      "dataset": "mitdb"
+    },
+    "209": {
+      "wfdb": "mitdb/209",
+      "dataset": "mitdb"
+    },
+    "215": {
+      "wfdb": "mitdb/215",
+      "dataset": "mitdb"
+    },
+    "220": {
+      "wfdb": "mitdb/220",
+      "dataset": "mitdb"
+    },
+    "223": {
+      "wfdb": "mitdb/223",
+      "dataset": "mitdb"
+    },
+    "230": {
+      "wfdb": "mitdb/230",
+      "dataset": "mitdb"
+    }
+  },
+  "experiment": {
+    "name": "Segment length and overlap, development recordings",
+    "description": "Question: how do the length and the overlap of the segments change the result under changing noise? The recordings are those from which the limits were chosen, so the values are not an evaluation of the strategy.",
+    "recordings": [
+      {
+        "recording_id": "100",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "101",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "103",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "105",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "106",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "108",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "109",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "111",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "112",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "113",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "114",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "115",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "116",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "117",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "118",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "119",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "122",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "123",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "124",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "201",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "203",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "205",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "207",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "208",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "209",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "215",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "220",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "223",
+        "start_s": 300,
+        "end_s": 420
+      },
+      {
+        "recording_id": "230",
+        "start_s": 300,
+        "end_s": 420
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Changing noise, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "baseline_wander",
+            "onset_s": 10,
+            "duration_s": 25
+          },
+          {
+            "type": "powerline",
+            "onset_s": 45,
+            "duration_s": 25
+          },
+          {
+            "type": "emg",
+            "onset_s": 80,
+            "duration_s": 25
+          }
+        ]
+      },
+      {
+        "label": "Changing noise, 0 dB",
+        "target_snr_db": 0,
+        "components": [
+          {
+            "type": "baseline_wander",
+            "onset_s": 10,
+            "duration_s": 25
+          },
+          {
+            "type": "powerline",
+            "onset_s": 45,
+            "duration_s": 25
+          },
+          {
+            "type": "emg",
+            "onset_s": 80,
+            "duration_s": 25
+          }
+        ]
+      }
+    ],
+    "seeds": [
+      1
+    ],
+    "methods": [
+      {
+        "label": "4 s, overlap 0.5 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 4,
+              "overlap_s": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "label": "4 s, overlap 2 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 4,
+              "overlap_s": 2
+            }
+          }
+        ]
+      },
+      {
+        "label": "8 s, overlap 0.5 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 8,
+              "overlap_s": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "label": "8 s, overlap 2 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 8,
+              "overlap_s": 2
+            }
+          }
+        ]
+      },
+      {
+        "label": "8 s, overlap 4 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 8,
+              "overlap_s": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "16 s, overlap 2 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 16,
+              "overlap_s": 2
+            }
+          }
+        ]
+      },
+      {
+        "label": "30 s, overlap 2 s",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "window_s": 30,
+              "overlap_s": 2
+            }
+          }
+        ]
+      },
+      {
+        "label": "Same steps everywhere",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "decision": "always"
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    },
+    "primary_metric": "snr_improvement_db",
+    "store_signals": false
+  }
+}

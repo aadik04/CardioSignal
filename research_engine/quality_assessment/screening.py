@@ -8,6 +8,7 @@ a level chosen by the researcher.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +18,7 @@ from sklearn.metrics import roc_auc_score
 
 from ..core import InvalidParameterError
 from .features import FEATURES, QualityWindow
+from .score import WindowScore
 
 SCREENING_CAUTIONS = (
     "Windows from one recording are not independent, and overlapping windows share samples.",
@@ -57,28 +59,37 @@ def screen_features(
     windows: list[QualityWindow], snr_threshold_db: float
 ) -> list[FeatureScreening]:
     """Rank every proxy by its ability to separate windows below and above an SNR."""
+    results = [
+        _screen(name, [window.features[name] for window in windows], windows, snr_threshold_db)
+        for name in FEATURES if name != "snr_db"
+    ]
+    return sorted(results, key=lambda item: -(item.auc if item.auc is not None else -1.0))
+
+
+def screen_score(
+    windows: list[QualityWindow], scores: Sequence[WindowScore], snr_threshold_db: float
+) -> FeatureScreening:
+    """The same test for a combined score, so that it can be compared with single indicators."""
+    return _screen("score", [score.value for score in scores], windows, snr_threshold_db)
+
+
+def _screen(
+    name: str, raw: Sequence[float | None], windows: list[QualityWindow], snr_threshold_db: float
+) -> FeatureScreening:
     snr = np.array([_true_snr(window) for window in windows], dtype=np.float64)
     low = snr < snr_threshold_db
-    results: list[FeatureScreening] = []
-    for name in FEATURES:
-        if name == "snr_db":
-            continue
-        raw = [window.features[name] for window in windows]
-        valid = np.array([value is not None for value in raw])
-        values = np.array([np.nan if value is None else value for value in raw], dtype=np.float64)
-        v, labels, s = values[valid], low[valid], snr[valid]
-        auc = direction = rho = None
-        if v.size and labels.any() and not labels.all():
-            auc = float(roc_auc_score(labels, v))
-            if auc != 0.5:
-                direction = "high" if auc > 0.5 else "low"
-            auc = max(auc, 1.0 - auc)
-        if v.size > 2 and np.unique(v).size > 1 and np.unique(s).size > 1:
-            rho = float(stats.spearmanr(v, s).statistic)
-        results.append(
-            FeatureScreening(name, int(v.size), int(np.count_nonzero(labels)), auc, direction, rho)
-        )
-    return sorted(results, key=lambda item: -(item.auc if item.auc is not None else -1.0))
+    valid = np.array([value is not None for value in raw])
+    values = np.array([np.nan if value is None else value for value in raw], dtype=np.float64)
+    v, labels, s = values[valid], low[valid], snr[valid]
+    auc = direction = rho = None
+    if v.size and labels.any() and not labels.all():
+        auc = float(roc_auc_score(labels, v))
+        if auc != 0.5:
+            direction = "high" if auc > 0.5 else "low"
+        auc = max(auc, 1.0 - auc)
+    if v.size > 2 and np.unique(v).size > 1 and np.unique(s).size > 1:
+        rho = float(stats.spearmanr(v, s).statistic)
+    return FeatureScreening(name, int(v.size), int(np.count_nonzero(labels)), auc, direction, rho)
 
 
 def confusion(

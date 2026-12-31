@@ -18,7 +18,9 @@ from research_engine.quality_assessment import (
     confusion,
     flag_windows,
     quality_windows,
+    score_windows,
     screen_features,
+    screen_score,
 )
 
 from ..schemas.requests import (
@@ -90,23 +92,29 @@ def quality(body: QualityRequest, services: ServicesDep) -> dict[str, Any]:
     condition = build_condition(body.selection, body.noise, body.seed, services.recordings.get)
     # Comparing a signal with itself says nothing, so a reference counts only if it differs.
     reference = None if condition.reference is condition.signal else condition.reference
-    windows = quality_windows(condition.signal, condition.fs, body.config, reference)
+    windows = quality_windows(condition.signal, condition.fs, body.config, reference,
+                              condition.missing)
     flags = flag_windows(windows, body.rules) if body.rules else None
+    scores = score_windows(windows, body.score) if body.score else None
     offset = condition.bounds[0] / condition.fs
     result: dict[str, Any] = {
         "condition": condition_view(condition, View()),
         "windows": [
             {"start_s": window.start_s + offset, "end_s": window.end_s + offset,
              "features": window.features, "noise_free": window.noise_free,
-             "flagged": flags[index] if flags is not None else None}
+             "flagged": flags[index] if flags is not None else None,
+             "score": scores[index] if scores is not None else None}
             for index, window in enumerate(windows)
         ],
         "screening": None,
+        "score_screening": None,
         "confusion": None,
         "cautions": list(SCREENING_CAUTIONS),
     }
     if body.snr_threshold_db is not None:
         result["screening"] = screen_features(windows, body.snr_threshold_db)
+        if scores is not None:
+            result["score_screening"] = screen_score(windows, scores, body.snr_threshold_db)
         if flags is not None:
             result["confusion"] = confusion(windows, flags, body.snr_threshold_db)
     return clean(result)

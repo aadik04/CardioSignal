@@ -199,6 +199,23 @@ def test_a_package_explains_itself(client, study):
     assert len(table(read["comparisons.csv"])) > 0
 
 
+def test_a_package_lists_every_decision(client, recording, run):
+    strategy = {"label": "QA", "steps": [{"algorithm": "quality_aware"}]}
+    experiment = run(recording["id"], methods=[strategy, FILTER], seeds=[1])
+    archive = package(client, experiment)
+    rows = table(archive.read("decisions.csv").decode())
+    stored = client.get(f"/api/experiments/{experiment['id']}/runs").json()
+    segments = next(item for item in stored if item["method"] == "QA")["steps"][0][
+        "diagnostics"]["decisions"]["segments"]
+    assert [json.loads(row["indicators_before"]) for row in rows] == [
+        item["before"] for item in segments]
+    assert {row["method"] for row in rows} == {"QA"}
+    explained = {row["column"] for row in table(archive.read("columns.csv").decode())
+                 if row["file"] == "decisions.csv" and row["meaning"]}
+    assert explained == set(rows[0])
+    assert "decisions.csv" in archive.read("README.md").decode()
+
+
 def test_a_package_with_signals_reproduces_a_metric(client, study):
     """RMSE from the files alone, with the conventions that the README states."""
     archive = package(client, study, signals=True)

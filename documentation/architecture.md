@@ -31,7 +31,8 @@ The frontend contains no signal processing. It receives display data and exact m
 | `preprocessing` | Missing samples, resampling |
 | `noise_models` | Noise generators, mixing at a controlled SNR and its verification |
 | `filtering`, `wavelets`, `adaptive` | Denoising algorithms |
-| `quality_assessment` | Windowed quality indicators and their screening |
+| `quality_assessment` | Windowed quality indicators, combined score, screening |
+| `quality_aware` | Segments, rules and the strategy that chooses the processing by quality |
 | `evaluation` | Metrics, shape of the average beat, beat matching, spectra, statistics |
 | `experiments` | Declarative designs, their review and execution, analysis of finished experiments, origin of errors, noisy and filtered recordings |
 | `visualization` | Display decimation and publication figures |

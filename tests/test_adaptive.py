@@ -1,13 +1,22 @@
+from typing import get_args
+
 import numpy as np
 import pytest
 
-from research_engine.adaptive import ReferenceConfig, ReferenceContext, build_reference
+from research_engine.adaptive import (
+    REFERENCE_FACTS,
+    ReferenceConfig,
+    ReferenceContext,
+    build_reference,
+    examine_reference,
+)
 from research_engine.core import (
     ALGORITHMS,
     InvalidParameterError,
     MissingReferenceError,
     NumericalInstabilityError,
 )
+from research_engine.data import generate_ecg
 
 FS = 360.0
 PATH = np.array([0.5, -0.3, 0.2, 0.1])
@@ -201,3 +210,112 @@ def test_convergence_estimate_finds_a_late_change():
     primary = np.where(t >= 10, 0.1 * np.sin(2 * np.pi * 60 * t), 0.0)
     result = run("nlms", primary, np.sin(2 * np.pi * 60 * t), length=2, step_size=0.05)
     assert 10 <= result.diagnostics["convergence_time_s"] <= 11
+
+
+class TestTheory:
+    """Steady state and misadjustment against the textbook results for white references."""
+
+    PATH = np.array([0.5, -0.3, 0.2, 0.1, 0.05, -0.1, 0.1, 0.02])
+    N = 60000
+
+    def signals(self, rng):
+        u, v = rng.standard_normal(self.N), 0.3 * rng.standard_normal(self.N)
+        return np.convolve(u, self.PATH)[: self.N] + v, u, v
+
+    @pytest.mark.parametrize(("name", "params", "expected"), [
+        ("lms", {"length": 8, "step_size": 0.01}, 0.01 * 8 / 2),
+        ("nlms", {"length": 32, "step_size": 0.2}, 0.2 / 1.8),
+        ("nlms", {"length": 32, "step_size": 0.6}, 0.6 / 1.4),
+        ("rls", {"length": 8, "forgetting": 0.99}, 8 * 0.01 / 1.99),
+        ("rls", {"length": 8, "forgetting": 0.98}, 8 * 0.02 / 1.98)])
+    def test_excess_error_grows_with_the_step(self, rng, name, params, expected):
+        d, u, v = self.signals(rng)
+        output = ALGORITHMS.get(name).process(d, 360.0, params, u).output
+        excess = np.mean((output - v)[10000:] ** 2) / np.mean(v**2)
+        assert excess == pytest.approx(expected, rel=0.15)
+
+    @pytest.mark.parametrize("length", [2, 4, 6, 8, 16])
+    def test_a_short_filter_leaves_the_rest_of_the_path(self, rng, length):
+        u = rng.standard_normal(self.N)
+        d = np.convolve(u, self.PATH)[: self.N]
+        output = ALGORITHMS.get("rls").process(
+            d, 360.0, {"length": length, "forgetting": 1.0}, u).output
+        assert np.mean(output[5000:] ** 2) == pytest.approx(
+            np.sum(self.PATH[length:] ** 2), rel=0.05, abs=1e-9)
+
+    @pytest.mark.parametrize("name", ["lms", "nlms", "rls"])
+    def test_the_first_output_is_the_input(self, rng, name):
+        """All weights start at zero."""
+        d, u = rng.standard_normal(500), rng.standard_normal(500)
+        result = ALGORITHMS.get(name).process(d, 360.0, {}, u)
+        assert result.output[0] == d[0]
+
+    @pytest.mark.parametrize(("name", "slow", "fast"), [
+        ("lms", {"step_size": 0.001}, {"step_size": 0.02}),
+        ("nlms", {"step_size": 0.01}, {"step_size": 0.3}),
+        ("rls", {"forgetting": 1.0}, {"forgetting": 0.99})])
+    def test_tracking_a_changed_path_needs_a_large_step(self, rng, name, slow, fast):
+        u = rng.standard_normal(20000)
+        d = np.convolve(u, self.PATH)[:20000]
+        d[10000:] = np.convolve(u, -self.PATH)[10000:20000]
+        errors = [np.mean(ALGORITHMS.get(name).process(
+            d, 360.0, {"length": 8} | params, u).output[11000:13000] ** 2)
+            for params in (slow, fast)]
+        assert errors[1] < 0.05 * errors[0]
+
+    def test_lms_can_diverge_when_the_noise_gets_stronger(self, rng):
+        """The limit uses the mean power of the reference, not the local one."""
+        u = rng.standard_normal(20000) * np.where(np.arange(20000) < 18000, 0.1, 3.0)
+        d = np.convolve(u, self.PATH)[:20000] + 0.1 * rng.standard_normal(20000)
+        params = {"length": 8, "step_size": 0.25}
+        with pytest.raises(NumericalInstabilityError):
+            ALGORITHMS.get("lms").process(d, 360.0, params, u)
+        assert np.isfinite(ALGORITHMS.get("nlms").process(d, 360.0, params, u).output).all()
+
+    @pytest.mark.parametrize("name", ["nlms", "rls"])
+    @pytest.mark.parametrize("scale", [1e-6, 1e6])
+    def test_the_unit_does_not_matter(self, rng, name, scale):
+        d, u, _ = (part[:5000] for part in self.signals(rng))
+        params = {"length": 8}
+        one = ALGORITHMS.get(name).process(d, 360.0, params, u).output
+        other = ALGORITHMS.get(name).process(scale * d, 360.0, params, u).output
+        np.testing.assert_allclose(other / scale, one, rtol=1e-6, atol=1e-9)
+
+
+@pytest.fixture(scope="module")
+def clean():
+    return generate_ecg({"duration_s": 60.0, "seed": 5}).channel(0)
+
+
+class TestExamination:
+    def test_a_sensor_without_ecg_passes(self, clean, rng):
+        source = rng.standard_normal(clean.size)
+        result = examine_reference(clean + 0.2 * np.convolve(source, [1, .5])[: clean.size],
+                                   source, 360.0)
+        assert result.related is True
+        assert result.contains_heartbeat is False
+
+    def test_the_heartbeat_is_found_in_another_lead(self, clean, rng):
+        result = examine_reference(clean, 0.5 * clean + 0.01 * rng.standard_normal(clean.size),
+                                   360.0)
+        assert result.contains_heartbeat is True
+        assert result.beat_share > 0.8
+
+    def test_unrelated_noise_is_called_related_no_more_often_than_stated(self, rng):
+        related = sum(bool(examine_reference(
+            rng.standard_normal(10800), rng.standard_normal(10800), 360.0).related)
+            for _ in range(100))
+        assert related <= 5  # expected 1; more than 5 has a probability below 0.1 %
+
+    def test_what_cannot_be_judged_is_not_claimed(self, clean, rng):
+        short = examine_reference(clean[:2000], rng.standard_normal(2000), 360.0)
+        assert short.related is None
+        assert short.contains_heartbeat is None
+        constant = examine_reference(clean, np.ones(clean.size), 360.0)
+        assert constant.related is False
+
+    def test_every_kind_states_source_setup_and_assumptions(self):
+        for kind in get_args(ReferenceConfig.model_fields["kind"].annotation):
+            facts = REFERENCE_FACTS[kind]
+            assert all((facts.source, facts.setup, facts.assumptions))
+        assert "Simulated" in REFERENCE_FACTS["simulated_sensor"].setup

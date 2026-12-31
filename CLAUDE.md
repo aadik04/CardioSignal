@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Instructions for working in the CardioSignal repository. They describe version **0.5.0** (Phases 1 to 4 complete). If this file and the code disagree, the code is right: say so and correct this file.
+Instructions for working in the CardioSignal repository. They describe version **0.6.0** (Phases 1 to 5 complete). If this file and the code disagree, the code is right: say so and correct this file.
 
 ## 1. Purpose
 
@@ -14,14 +14,16 @@ It is an engineering research platform for students and researchers. It is **not
 
 Long-term direction given by the user: develop and evaluate an **interpretable**, signal-quality-aware ECG denoising framework that adapts its processing strategy to changing noise conditions, and compare its trade-off between noise reduction and waveform preservation with conventional filtering. This is a proposed direction, not an established contribution. Do not assume that it is novel or superior. The platform must be able to show that the hypothesis is wrong.
 
-Working hypothesis, **untested**:
+Working hypothesis, **neither confirmed nor refuted**:
 
 > A signal-quality-aware adaptive ECG denoising framework may improve the trade-off between noise reduction and preservation of important ECG waveform characteristics under varying noise conditions.
 
 - Do not assume that adaptive methods win. The experiments must be able to refute the hypothesis.
 - The question and hypothesis are editable in the application (*Overview*, with history). Do not hard-code conclusions about them.
-- The quality-aware adaptive algorithm is **deliberately absent**. It would be the contribution of the paper. Do not build it unless the user asks for it.
-- There are no research findings yet, and no published result has been reproduced. Output of the example designs is a software check, not a finding.
+- The built-in `quality_aware` strategy is a **first, rule-based version**: initial engineering rules, not optimal decisions and not the contribution of a paper. Do not extend it into a new method unless the user asks for it.
+- Its limits were chosen on the 29 development records in `experiments/mitdb_split.json`. The 14 evaluation records there have been used once. Never tune on them, and say so when they are used again.
+- Always compare it with its control (`decision: always`). Report where it loses: [quality_aware_strategy.md](documentation/quality_aware_strategy.md).
+- There are no publishable findings yet, and no published result has been reproduced. Output of the example designs is a demonstration of the platform.
 - No machine learning is included, and PyTorch is not a dependency. Requirements for introducing it are in [research_roadmap.md](documentation/research_roadmap.md).
 
 ## 3. Scientific integrity
@@ -46,10 +48,11 @@ These rules take precedence over convenience, speed and appearance.
 - Never fabricate results, sample data, statistics or citations. Verify a reference before adding it. Show an honest empty state when there is no data.
 - Never silently guess, repair or switch. Sampling frequency is never guessed, irregular sampling is refused, missing samples are rejected unless short interior gaps are explicitly interpolated, and the filtering mode never changes by itself.
 - Every result states its processing class: `causal`, `offline_zero_phase` or `offline_block`. Never describe an offline method as real-time.
-- An adaptive filter needs a reference input. Without one, raise `MissingReferenceError`. The `simulated_sensor` reference sees the injected noise, so its results are flagged as privileged and are optimistic.
+- An adaptive filter needs a reference input. Without one, raise `MissingReferenceError`. Every reference states source, setup and assumptions (`REFERENCE_FACTS`) and is examined (`adaptive/validity.py`). "No heartbeat found" is no proof in strong noise. The `simulated_sensor` reference sees the injected noise, so its results are flagged as privileged and are optimistic.
 - Report undefined values as unavailable with a reason, not as 0 or a made-up number. Do not hide warnings about boundaries or numerics.
 - Distinguish measured results, theoretical expectations and demonstrations in the text.
 - Never replace an exact algorithm by an approximation without saying so.
+- The combined quality score is a heuristic: components, end points and weights stay visible, a missing component means no score, and it gets no clinical label. Decisions use single indicators, never the score.
 - The beat detector makes errors of its own. Its result on the clean reference (`DETECTOR_ROW`) must stay visible next to beat metrics.
 - Do not rank methods automatically or call one universally best. The metrics are not interchangeable.
 - Linear methods get an exact split of their error by noise type. Nonlinear and adaptive methods do not, and must not get an estimate instead.
@@ -94,8 +97,9 @@ Dependencies point downwards only. Details are in [architecture.md](documentatio
 | `preprocessing` | Missing samples, resampling |
 | `noise_models` | Generators (`models.py`), scaling, injection and SNR check (`mixer.py`) |
 | `filtering` | IIR and FIR design, both application modes (`common.py`), response analysis (`response.py`) |
-| `wavelets`, `adaptive` | Wavelet denoising; LMS, NLMS, RLS and their reference inputs |
-| `quality_assessment` | Windowed indicators, user-defined rules, screening |
+| `wavelets`, `adaptive` | Wavelet denoising; LMS, NLMS, RLS, their reference inputs and the examination of these (`validity.py`) |
+| `quality_assessment` | Windowed indicators, user-defined rules, combined score, screening |
+| `quality_aware` | Overlapping segments (`segments.py`), rules (`rules.py`), the strategy (`strategy.py`) |
 | `evaluation` | Metrics, average-beat shape, beat matching, spectra, statistics |
 | `experiments` | Design models (`config.py`), complete settings, sources and review (`design.py`), runner, analysis of stored runs (`analysis.py`), error attribution, noisy and processed recordings, environment capture |
 | `visualization` | Display decimation, publication figures of runs and of statistics (`summary_figures.py`) |
@@ -103,9 +107,9 @@ Dependencies point downwards only. Details are in [architecture.md](documentatio
 
 Registered components:
 
-- **Algorithms:** `identity` (control), `butterworth`, `chebyshev1`, `chebyshev2`, `elliptic`, `bessel`, `fir`, `notch`, `wavelet`, `lms`, `nlms`, `rls`. The combined `iir` is superseded and remains only so that old experiments can be repeated.
+- **Algorithms:** `identity` (control), `butterworth`, `chebyshev1`, `chebyshev2`, `elliptic`, `bessel`, `fir`, `notch`, `wavelet`, `lms`, `nlms`, `rls`, `quality_aware`. The combined `iir` is superseded and remains only so that old experiments can be repeated.
 - **Noise models:** `baseline_wander`, `powerline`, `emg`, `electrode_motion`, `gaussian`, `recorded`.
-- **Evaluation:** 28 metrics and 2 timing values (`TIMING`, kept apart because they do not repeat) in `evaluation/metrics.py`, 13 quality indicators in `quality_assessment/features.py`.
+- **Evaluation:** 30 metrics and 2 timing values (`TIMING`, kept apart because they do not repeat) in `evaluation/metrics.py`, 19 quality indicators in `quality_assessment/features.py`.
 
 ### Backend
 
@@ -118,6 +122,7 @@ Registered components:
 - An experiment stores every setting, defaults included (`resolve_design`). A repetition of an older one takes them from its runs (`settings_as_run`).
 - The database has schema version 2. `_MIGRATIONS` in `store.py` upgrades older ones at the start and may only add. A newer database is refused. Test a migration on a copy of a real project.
 - Signals of runs are stored under `experiments/results/<id>/signals/` unless `store_signals` is off, at most 2 GB per experiment. Without them they are recomputed. Both ways are compared with the stored digest.
+- Decisions of quality-aware methods are stored in the step diagnostics under `decisions` and exported as `decisions.csv`.
 - Exports must be understandable without the program. A new column needs an explanation in `services/export.py`.
 - The API has no login, so it accepts only local hosts and known origins. Keep both checks.
 
@@ -250,7 +255,7 @@ Before calling work finished, run all checks of section 6, build the interface, 
 
 ## 11. Development roadmap
 
-The user gives a detailed brief for each phase. **Do not begin a phase before its brief arrives, and do not run ahead into the next.** Much of Phases 4 to 6 already exists from the first build, so compare each brief with the code and close only the gaps.
+The user gives a detailed brief for each phase. **Do not begin a phase before its brief arrives, and do not run ahead into the next.** Parts of Phase 6 already exist, so compare its brief with the code and close only the gaps.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -258,12 +263,12 @@ The user gives a detailed brief for each phase. **Do not begin a phase before it
 | 2. Signals and noise | Import, synthetic ECG, visualisation, noise models, injection at a verified SNR | Complete (0.3.0) |
 | 3. Conventional filtering | Filter families, causal and zero-phase modes, frequency response, metrics, shape of the average beat, error by noise type, processing history | Complete (0.4.0) |
 | 4. Experiments | Experiment management, comparison of algorithms, statistics, export | Complete (0.5.0) |
-| 5. Adaptive processing and quality | Adaptive filtering infrastructure, signal-quality analysis, improvements of the interface | Brief pending. Exists: LMS, NLMS and RLS with four kinds of reference, quality indicators, rules and screening |
+| 5. Adaptive processing and quality | Adaptive filters with examined references, quality indicators and score, rule-based quality-aware strategy with a control | Complete (0.6.0) |
 | 6. Consolidation | End-to-end testing, fixes, final documentation, preparation for independent research | Brief pending. Open: reproducing a published result |
 
 These are phases of the *software*. The stages of the *research* are in [research_roadmap.md](documentation/research_roadmap.md).
 
-Known gaps: waves are not delineated in single beats, so there are no clinical intervals; there is only one beat detector; multiple comparisons are not corrected across metrics; multi-segment WFDB, EDF and DICOM files cannot be imported.
+Known gaps: the oracle control of the quality-aware strategy is not built; its drift rule misses most moderate drift; waves are not delineated in single beats, so there are no clinical intervals; there is only one beat detector; multiple comparisons are not corrected across metrics; multi-segment WFDB, EDF and DICOM files cannot be imported.
 
 ## 12. Working with the user
 

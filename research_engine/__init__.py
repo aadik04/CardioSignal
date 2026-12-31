@@ -5,4 +5,4 @@ backend or the user interface and can be imported directly from scripts, noteboo
 or tests.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

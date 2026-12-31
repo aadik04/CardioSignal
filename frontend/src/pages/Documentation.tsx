@@ -7,6 +7,7 @@ import { Details, Empty, ErrorNotice, Facts, Loading, PageHeader, Panel, Tabs, T
 import { useRequest } from "../hooks/useRequest";
 import { useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
+import { IndicatorNotes } from "./SignalQuality";
 
 type Section = "algorithms" | "noise" | "metrics" | "quality" | "datasets";
 
@@ -65,8 +66,7 @@ function Reference() {
             <Item key={item.id} name={item.name}>
               <div className="max-w-[80ch] space-y-1.5 text-[13px] text-ink-2">
                 <div className="overflow-x-auto text-ink"><Formula tex={item.formula} block /></div>
-                <p>{item.meaning}</p>
-                <p><span className="text-ink-3">Limitation: </span>{item.limitation}</p>
+                <IndicatorNotes info={item} />
               </div>
             </Item>
           ))}

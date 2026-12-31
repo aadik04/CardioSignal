@@ -136,3 +136,21 @@ class TestEvaluate:
         report = evaluate(ecg.channel(0), FS, reference=None, reference_kind="none", beats=None)
         total = sum(band["test_power"] for band in report.band_powers)
         assert total == pytest.approx(np.var(ecg.channel(0)[360:-360]), rel=0.05)
+
+
+def test_errors_with_and_without_added_noise():
+    fs, n = 100.0, 1000
+    reference = np.sin(2 * np.pi * np.arange(n) / 100)
+    error = np.tile([1.0, -1.0], n // 2)
+    error[:500] *= 0.1
+    active = np.arange(n) >= 500
+    options = EvaluationConfig(edge_exclusion_s=0, metrics=["noisy_part_rmse", "quiet_part_rmse"])
+    report = evaluate(reference + error, fs, reference=reference, beats=None,
+                      reference_kind="synthetic_clean", config=options, noise_active=active)
+    assert report.values["noisy_part_rmse"] == pytest.approx(1.0)
+    assert report.values["quiet_part_rmse"] == pytest.approx(0.1)
+    for mask in (None, np.zeros(n, dtype=bool), np.ones(n, dtype=bool)):
+        report = evaluate(reference + error, fs, reference=reference, beats=None,
+                          reference_kind="synthetic_clean", config=options, noise_active=mask)
+        assert report.values["noisy_part_rmse"] is None
+        assert "added" in report.unavailable["noisy_part_rmse"]

@@ -157,6 +157,19 @@ class LMSFilter(AdaptiveFilter):
         ),
         implementation="Direct recursion in NumPy.",
         references=_REFERENCES,
+        properties=(
+            ("Initialisation", "All weights start at zero, and the reference is taken as zero "
+             "before the segment. The output therefore equals the input at first."),
+            ("Convergence", "The mean weight error along eigenvector i of the reference "
+             "correlation matrix decays with a time constant of about 1/(mu lambda_i) samples. The "
+             "smallest eigenvalue sets the pace, so a coloured reference converges slowly."),
+            ("Steady state", "The remaining excess error is about mu L P / 2 of the power of the "
+             "undisturbed output, where P is the reference power. The undisturbed output contains "
+             "the ECG, so a strong ECG causes a large excess error."),
+            ("Stability", "In the mean for 0 < mu < 2/lambda_max. Larger steps are refused. Above "
+             "2/(3 L P) a warning is given, because the mean-square error may grow first."),
+            ("Cost", "About 2 L multiplications per sample."),
+        ),
     )
 
     def precheck(self, u, params):
@@ -217,6 +230,16 @@ class NLMSFilter(AdaptiveFilter):
                      "Large updates occur when the reference is weak while the ECG is strong."),
         implementation="Direct recursion in NumPy.",
         references=_REFERENCES,
+        properties=(
+            ("Initialisation", "All weights start at zero, and the reference is taken as zero "
+             "before the segment. The output therefore equals the input at first."),
+            ("Convergence", "For a white reference the mean weight error decays with a time "
+             "constant of about L/mu samples, whatever the level of the reference."),
+            ("Steady state", "For a white reference and a long filter the excess error is about "
+             "mu/(2 - mu) of the power of the undisturbed output, which contains the ECG."),
+            ("Stability", "In the mean square for 0 < mu < 2. Other values are refused."),
+            ("Cost", "About 3 L multiplications and one division per sample."),
+        ),
     )
 
     def adapt(self, d, u, params):
@@ -267,6 +290,20 @@ class RLSFilter(AdaptiveFilter):
         ),
         implementation="Conventional covariance recursion in NumPy; P is symmetrised each step.",
         references=_REFERENCES,
+        properties=(
+            ("Initialisation", "Weights start at zero and P at I/delta. The result is exactly the "
+             "least-squares solution with an additional penalty delta lambda^n |w|^2, which fades "
+             "with time."),
+            ("Convergence", "Within a few times L samples if the reference excites every weight, "
+             "and independent of its spectrum."),
+            ("Steady state", "The excess error is about L (1 - lambda)/(1 + lambda) of the power "
+             "of the undisturbed output. With lambda = 1 it vanishes, but changes are no longer "
+             "followed."),
+            ("Stability", "The recursion is stable in exact arithmetic. With lambda < 1 and a "
+             "reference that does not excite every weight, P grows without bound. This is detected "
+             "and reported as an error."),
+            ("Cost", "Proportional to L squared per sample."),
+        ),
     )
 
     def adapt(self, d, u, params):

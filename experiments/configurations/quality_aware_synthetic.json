@@ -1,0 +1,217 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 64 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 64,
+        "seed": 2
+      }
+    },
+    "Model 70 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 70,
+        "seed": 3
+      }
+    },
+    "Model 76 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 76,
+        "seed": 4
+      }
+    },
+    "Model 84 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 84,
+        "seed": 5
+      }
+    },
+    "Model 92 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 92,
+        "seed": 6
+      }
+    }
+  },
+  "experiment": {
+    "name": "Quality-aware strategy, synthetic ECG",
+    "description": "The same comparison on synthetic signals, where the clean ECG is known exactly. Every beat has the same shape, so this checks the method and says nothing about physiological variability.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 64 bpm"
+      },
+      {
+        "recording_id": "Model 70 bpm"
+      },
+      {
+        "recording_id": "Model 76 bpm"
+      },
+      {
+        "recording_id": "Model 84 bpm"
+      },
+      {
+        "recording_id": "Model 92 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Baseline wander, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      },
+      {
+        "label": "Mains, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Electrode motion, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "electrode_motion"
+          }
+        ]
+      },
+      {
+        "label": "Changing noise, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "baseline_wander",
+            "onset_s": 10,
+            "duration_s": 25
+          },
+          {
+            "type": "powerline",
+            "onset_s": 45,
+            "duration_s": 25
+          },
+          {
+            "type": "emg",
+            "onset_s": 80,
+            "duration_s": 25
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Fixed band-pass and notch",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 40,
+              "order": 4
+            }
+          },
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet sym8, SURE",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 8,
+              "threshold_rule": "sure",
+              "remove_approximation": true
+            }
+          }
+        ]
+      },
+      {
+        "label": "RLS mains canceller",
+        "steps": [
+          {
+            "algorithm": "rls",
+            "parameters": {
+              "length": 2
+            },
+            "reference": {
+              "kind": "sinusoid",
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "Quality-aware",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {}
+          }
+        ]
+      },
+      {
+        "label": "Same steps everywhere",
+        "steps": [
+          {
+            "algorithm": "quality_aware",
+            "parameters": {
+              "decision": "always"
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    },
+    "primary_metric": "snr_improvement_db"
+  }
+}

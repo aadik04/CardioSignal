@@ -18,6 +18,7 @@ import type {
   ResponseView,
   Run,
   SavedDesign,
+  ScoreConfig,
   Selection,
   SignalComponent,
   SignalView,
@@ -165,6 +166,7 @@ export const api = {
       noise: NoiseConfig | null;
       seed: number;
       config: { window_s: number; step_s: number; mains_hz: number };
+      score: ScoreConfig | null;
       rules: QualityRule[];
       snr_threshold_db: number | null;
     },

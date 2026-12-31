@@ -5,7 +5,14 @@ from __future__ import annotations
 import importlib
 import pkgutil
 
-from . import adaptive, filtering, noise_models, plugins, wavelets  # noqa: F401  (registration)
+from . import (  # noqa: F401  (registration)
+    adaptive,
+    filtering,
+    noise_models,
+    plugins,
+    quality_aware,
+    wavelets,
+)
 
 
 def load_plugins() -> list[str]:

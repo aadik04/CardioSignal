@@ -15,8 +15,9 @@ const REFERENCE_HELP: Record<ReferenceConfig["kind"], string> = {
   simulated_sensor: "A simulated sensor that observes the injected noise. Possible only in controlled experiments; it is not evidence of performance without such a sensor.",
 };
 
-function ReferenceEditor({ value, onChange }: { value: ReferenceConfig | null; onChange: (value: ReferenceConfig | null) => void }) {
-  const { recording } = useWorkspace();
+function ReferenceEditor({ value, optional, onChange }: { value: ReferenceConfig | null; optional: boolean; onChange: (value: ReferenceConfig | null) => void }) {
+  const { recording, catalogue } = useWorkspace();
+  const facts = value && catalogue?.adaptive_references[value.kind];
   const change = (part: Partial<ReferenceConfig>) => value && onChange({ ...value, ...part });
   return (
     <div className="space-y-3 border-l-2 border-line-strong pl-3">
@@ -33,7 +34,24 @@ function ReferenceEditor({ value, onChange }: { value: ReferenceConfig | null; o
         onChange={(kind) => onChange(kind === "none" ? null : { kind: kind as ReferenceConfig["kind"], ...(kind === "channel" ? { channel: 1 } : {}) })}
         help={value ? REFERENCE_HELP[value.kind] : undefined}
       />
-      {!value && <Notice kind="warning">Adaptive filters cannot run without a reference input. No output will be produced.</Notice>}
+      {!value &&
+        (optional ? (
+          <p className="text-xs text-ink-3">Optional. A reference is examined first and used only if it is related to the input and no heartbeat is found in it.</p>
+        ) : (
+          <Notice kind="warning">Adaptive filters cannot run without a reference input. No output will be produced.</Notice>
+        ))}
+      {facts && (
+        <Details summary="What this reference assumes">
+          <div className="space-y-1.5 text-[13px] text-ink-2">
+            <p>{facts.setup}</p>
+            <ul className="list-disc space-y-1 pl-4">
+              {facts.assumptions.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </Details>
+      )}
       {value?.kind === "sinusoid" && (
         <NumberField label="Reference frequency" unit="Hz" value={value.frequency_hz ?? 60} minimum={0} exclusiveMinimum onChange={(frequency_hz) => frequency_hz !== null && change({ frequency_hz })} />
       )}
@@ -108,7 +126,7 @@ function StepEditor({ step, index, count, onChange, onMove, onRemove, categories
       {info ? (
         <>
           <ParameterForm specs={info.parameters} values={step.parameters} onChange={(parameters) => onChange({ ...step, parameters })} explain={explain} />
-          {info.requires_reference && <ReferenceEditor value={step.reference ?? null} onChange={(reference) => onChange({ ...step, reference })} />}
+          {(info.requires_reference || info.optional_reference) && <ReferenceEditor value={step.reference ?? null} optional={!info.requires_reference} onChange={(reference) => onChange({ ...step, reference })} />}
           {info.parameters.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Checkbox label="Explain parameters" checked={explain} onChange={setExplain} />

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..core import FloatArray, IntArray, InvalidParameterError, Origin, UnknownComponentError
@@ -59,6 +60,7 @@ def evidence_category(kind: ReferenceKind, origin: Origin = "measured") -> str:
 
 
 QRS_HALF_WINDOW_S = 0.05
+_PART_METRICS = ("noisy_part_rmse", "quiet_part_rmse")
 SPECTRAL_BAND_HZ = (0.5, 40.0)
 BANDS_HZ: tuple[tuple[str, float, float | None], ...] = (
     ("Baseline (0-0.5 Hz)", 0.0, 0.5),
@@ -127,12 +129,14 @@ def evaluate(
     normal_beats: IntArray | None = None,
     unprocessed: FloatArray | None = None,
     expected_lag: int = 0,
+    noise_active: NDArray[np.bool_] | None = None,
 ) -> EvaluationReport:
     """Compute every requested metric that the available ground truth permits.
 
     ``normal_beats`` are averaged to measure single waves; other beats have another shape.
     ``unprocessed`` is the input of the method, against which an improvement is measured.
     ``expected_lag`` is the constant delay in samples that the method is known to have.
+    ``noise_active`` marks the samples to which noise was added, if that is known.
     """
     config = config or EvaluationConfig()
     if (reference is None) != (reference_kind == "none"):
@@ -157,6 +161,9 @@ def evaluate(
             unavailable["pearson_r"] = "The output is constant, so correlation is undefined."
         _improvement(ref_window, test_window, unprocessed, (i0, i1), config, values, unavailable)
         _edge_error(reference, test, (i0, i1), config, values, unavailable)
+        if wanted(*_PART_METRICS):
+            _part_errors(ref_window, test_window, None if noise_active is None
+                         else noise_active[i0:i1], config, values, unavailable)
         if wanted("log_spectral_distance_db", "coherence"):
             _spectral_metrics(ref_window, test_window, fs, values, unavailable)
         if has_beats and wanted("qrs_rmse", "non_qrs_rmse", "qrs_amplitude_error_percent"):
@@ -249,6 +256,19 @@ def _edge_error(reference, test, window, config, values, unavailable) -> None:
         offset = float(np.mean(reference[i0:i1]) - np.mean(test[i0:i1]))
     error = np.concatenate([reference[:i0] - test[:i0], reference[i1:] - test[i1:]]) - offset
     values["edge_rmse"] = float(np.sqrt(np.mean(error**2)))
+
+
+def _part_errors(reference, test, active, config, values, unavailable) -> None:
+    """Error with and without added noise, both relative to the offset of the whole window."""
+    if active is None or active.all() or not active.any():
+        reason = ("The added noise fills the whole evaluation window."
+                  if active is not None and active.all() else
+                  "No noise was added in the evaluation window.")
+        unavailable |= dict.fromkeys(_PART_METRICS, reason)
+        return
+    error = error_signal(reference, test, config.dc_mode)
+    values["noisy_part_rmse"] = float(np.sqrt(np.mean(error[active] ** 2)))
+    values["quiet_part_rmse"] = float(np.sqrt(np.mean(error[~active] ** 2)))
 
 
 def _spectral_metrics(reference, test, fs, values, unavailable) -> None:

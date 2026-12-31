@@ -29,25 +29,28 @@ const documentation: TechnicalDoc = {
   limitations: ["A limitation"],
   implementation: "SciPy",
   references: [],
+  properties: [],
 };
 
 export const catalogue: Catalogue = {
   algorithms: [
-    { id: "identity", name: "No processing (control)", category: "Control", version: "1.0", requires_reference: false, linear: true, superseded_by: [], parameters: [], documentation },
+    { id: "identity", name: "No processing (control)", category: "Control", version: "1.0", requires_reference: false, optional_reference: false, linear: true, superseded_by: [], parameters: [], documentation },
     {
       id: "butterworth",
       name: "Butterworth filter",
       category: "Fixed",
       version: "1.0",
-      requires_reference: false, linear: true, superseded_by: [],
+      requires_reference: false, optional_reference: false, linear: true, superseded_by: [],
       parameters: [spec({ name: "order", label: "Order", kind: "int", default: 4, minimum: 1, maximum: 10 })],
       documentation,
     },
-    { id: "notch", name: "Notch filter", category: "Fixed", version: "1.0", requires_reference: false, linear: true, superseded_by: [], parameters: [], documentation },
+    { id: "notch", name: "Notch filter", category: "Fixed", version: "1.0", requires_reference: false, optional_reference: false, linear: true, superseded_by: [], parameters: [], documentation },
   ],
   noise_models: ["baseline_wander", "powerline", "emg"].map((id) => ({ id, name: id, version: "1.0", parameters: [], documentation })),
   metrics: [],
   quality_features: [],
+  quality_score: { combine: "mean", components: [{ feature: "baseline_ratio", good: 0, poor: 2, weight: 1 }] },
+  adaptive_references: {},
   synthetic_parameters: [spec({ name: "duration_s", label: "Duration", unit: "s", kind: "float", default: 60, minimum: 1, maximum: 3600 })],
   reference_kinds: {},
   evidence_categories: {

@@ -4,15 +4,16 @@ import { BeatChart, type BeatLine } from "../charts/BeatChart";
 import { SpectrumChart, type SpectrumLine } from "../charts/SpectralCharts";
 import { methodRole, SERIES } from "../charts/theme";
 import { decimationNote, WaveformChart, type WavePanel } from "../charts/WaveformChart";
-import type { CompletedMethod, PreviewView, SpectrogramView } from "../types/api";
+import type { CompletedMethod, PreviewView, ReferenceRecord, SpectrogramView } from "../types/api";
 import { describe, milliseconds, number, PROCESSING_CLASS, seconds } from "../utils/format";
 import { ConditionSummary } from "./ConditionSummary";
+import { DecisionLog, decisionsOf } from "./DecisionLog";
 import { ErrorBreakdown } from "./ErrorBreakdown";
 import { MetricTable } from "./MetricTable";
 import { SpectrogramGrid } from "./SpectrogramGrid";
 import { Checkbox, Details, Facts, Loading, Notice, Panel, Tabs, Tag, Warnings } from "./ui";
 
-export type ResultTab = "waveforms" | "removed" | "errors" | "beat" | "spectra" | "spectrograms" | "adaptation";
+export type ResultTab = "waveforms" | "removed" | "errors" | "beat" | "spectra" | "spectrograms" | "adaptation" | "decisions";
 
 const TRACE_NAMES: Record<string, string> = {
   interference_estimate: "estimated interference",
@@ -22,6 +23,17 @@ const TRACE_NAMES: Record<string, string> = {
 /** Colour role of every method, by its position in the full list and not in the visible one. */
 export function rolesFor(labels: string[]): Record<string, string> {
   return Object.fromEntries(labels.map((label, index) => [label, methodRole(index)]));
+}
+
+function referenceFacts(reference: ReferenceRecord | null): [string, React.ReactNode][] {
+  if (!reference) return [];
+  return [
+    ["Reference", reference.description],
+    ...(reference.source ? ([["Source of the reference", reference.source]] as [string, string][]) : []),
+    ...(reference.setup ? ([["Setup", reference.setup]] as [string, string][]) : []),
+    ...(reference.assumptions?.length ? ([["Assumed", reference.assumptions.join(" ")]] as [string, string][]) : []),
+    ...(reference.examination ? ([["Examination", reference.examination.findings.join(" ")]] as [string, string][]) : []),
+  ];
 }
 
 function MethodNotes({ method, role }: { method: CompletedMethod; role: string }) {
@@ -58,8 +70,9 @@ function MethodNotes({ method, role }: { method: CompletedMethod; role: string }
                 items={[
                   ["Version", step.version],
                   ["Parameters", <span className="num text-xs">{describe(step.parameters) || "none"}</span>],
-                  ...(step.reference ? ([["Reference", step.reference.description]] as [string, string][]) : []),
-                  ...Object.entries(step.diagnostics).map(([name, value]): [string, React.ReactNode] => [
+                  ...referenceFacts(step.reference),
+                  // Decisions have a view of their own.
+                  ...Object.entries(step.diagnostics).filter(([name]) => name !== "decisions").map(([name, value]): [string, React.ReactNode] => [
                     name.replaceAll("_", " "),
                     <span className="num text-xs">{describe(value)}</span>,
                   ]),
@@ -136,6 +149,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
     { value: "spectra", label: "Spectra" },
     { value: "spectrograms", label: "Spectrograms" },
     ...(adaptation.length > 0 ? [{ value: "adaptation" as const, label: "Adaptation" }] : []),
+    ...(methods.some((method) => decisionsOf(method).length > 0) ? [{ value: "decisions" as const, label: "Decisions" }] : []),
   ];
   const current = tabs.some((item) => item.value === tab) ? tab : "waveforms";
   const note = decimationNote(condition.signal);
@@ -168,6 +182,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
         {current === "beat" && <BeatChart lines={beats} unit={unit} loading={loading} />}
         {current === "errors" && <WaveformChart {...chart} panels={errors} />}
         {current === "adaptation" && <WaveformChart {...chart} panels={adaptation} />}
+        {current === "decisions" && <DecisionLog methods={methods} roles={roles} start={condition.segment_s[0]} />}
         {current === "spectra" && (
           <SpectrumChart
             lines={lines}
@@ -185,7 +200,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
             Median of the normal beats in the evaluation window, each measured from its level just before the QRS complex. A constant delay is removed; its value is the estimated lag. {condition.origin === "synthetic" && "In a synthetic ECG all beats have the same shape, so this shows less variation than real beats have."}
           </p>
         )}
-        {current !== "spectra" && current !== "spectrograms" && current !== "beat" && (
+        {current !== "spectra" && current !== "spectrograms" && current !== "beat" && current !== "decisions" && (
           <p className="mt-2 text-xs text-ink-3">
             {note ?? "Every sample is shown."} Drag to zoom, double-click to return to the whole segment.
           </p>

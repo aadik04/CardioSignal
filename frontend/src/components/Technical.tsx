@@ -33,6 +33,12 @@ export function TechnicalNotes({ doc, version }: { doc: TechnicalDoc; version?: 
       <div className="overflow-x-auto text-ink">
         <Formula tex={doc.formula} block />
       </div>
+      {doc.properties.map((item) => (
+        <div key={item.label}>
+          <h4 className="mb-1 text-xs font-medium text-ink-3">{item.label}</h4>
+          <p>{item.text}</p>
+        </div>
+      ))}
       <List title="Assumptions" items={doc.assumptions} />
       <List title="Known limitations" items={doc.limitations} />
       <div>

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter
 
 from research_engine import __version__
+from research_engine.adaptive import REFERENCE_FACTS
 from research_engine.components import PLUGINS
 from research_engine.core import ALGORITHMS
 from research_engine.data import DATASETS, SYNTHETIC_PARAMETERS
 from research_engine.evaluation import EVIDENCE_CATEGORIES, METRICS, REFERENCE_EXPLANATIONS
 from research_engine.experiments import environment
 from research_engine.noise_models import NOISE_MODELS
-from research_engine.quality_assessment import FEATURES
+from research_engine.quality_assessment import FEATURES, ScoreConfig
 
 from ..schemas.requests import ProjectText
 from ..services.documentation import list_documents, read_document
@@ -37,6 +39,8 @@ def catalogue() -> dict[str, Any]:
         "noise_models": [model.describe() for model in NOISE_MODELS.values()],
         "metrics": [spec.to_dict() for spec in METRICS.values()],
         "quality_features": [spec.to_dict() for spec in FEATURES.values()],
+        "quality_score": ScoreConfig().model_dump(mode="json"),
+        "adaptive_references": {kind: asdict(facts) for kind, facts in REFERENCE_FACTS.items()},
         "synthetic_parameters": [spec.to_dict() for spec in SYNTHETIC_PARAMETERS],
         "reference_kinds": REFERENCE_EXPLANATIONS,
         "evidence_categories": EVIDENCE_CATEGORIES,

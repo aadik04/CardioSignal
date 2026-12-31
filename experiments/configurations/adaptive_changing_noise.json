@@ -1,0 +1,236 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 64 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 64,
+        "seed": 2
+      }
+    },
+    "Model 70 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 70,
+        "seed": 3
+      }
+    },
+    "Model 76 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 76,
+        "seed": 4
+      }
+    },
+    "Model 84 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 84,
+        "seed": 5
+      }
+    },
+    "Model 92 bpm": {
+      "synthetic": {
+        "duration_s": 120,
+        "heart_rate_bpm": 92,
+        "seed": 6
+      }
+    }
+  },
+  "experiment": {
+    "name": "Adaptive filters under changing noise, simulated sensor",
+    "description": "Question: how do step size, forgetting and ECG leakage change the result when the noise comes and goes? All adaptive methods use a simulated sensor that observes the injected noise. Real recordings do not offer it, so the results are optimistic. The fixed low-pass needs no sensor.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 64 bpm"
+      },
+      {
+        "recording_id": "Model 70 bpm"
+      },
+      {
+        "recording_id": "Model 76 bpm"
+      },
+      {
+        "recording_id": "Model 84 bpm"
+      },
+      {
+        "recording_id": "Model 92 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Muscle noise throughout, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise from 40 to 80 s, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "emg",
+            "onset_s": 40,
+            "duration_s": 40
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, then electrode motion, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "emg",
+            "onset_s": 10,
+            "duration_s": 50
+          },
+          {
+            "type": "electrode_motion",
+            "onset_s": 60,
+            "duration_s": 50
+          }
+        ]
+      }
+    ],
+    "seeds": [
+      1,
+      2
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Fixed low-pass 40 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "LMS, step 0.05",
+        "steps": [
+          {
+            "algorithm": "lms",
+            "parameters": {
+              "length": 16,
+              "step_size": 0.05
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "NLMS, step 0.01",
+        "steps": [
+          {
+            "algorithm": "nlms",
+            "parameters": {
+              "length": 16,
+              "step_size": 0.01
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "NLMS, step 0.1",
+        "steps": [
+          {
+            "algorithm": "nlms",
+            "parameters": {
+              "length": 16,
+              "step_size": 0.1
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "RLS, forgetting 0.999",
+        "steps": [
+          {
+            "algorithm": "rls",
+            "parameters": {
+              "length": 16,
+              "forgetting": 0.999
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "RLS, forgetting 1",
+        "steps": [
+          {
+            "algorithm": "rls",
+            "parameters": {
+              "length": 16,
+              "forgetting": 1.0
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "NLMS, step 0.1, sensor sees 30 % ECG",
+        "steps": [
+          {
+            "algorithm": "nlms",
+            "parameters": {
+              "length": 16,
+              "step_size": 0.1
+            },
+            "reference": {
+              "kind": "simulated_sensor",
+              "sensor_noise_ratio": 0.1,
+              "ecg_leakage": 0.3
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    },
+    "primary_metric": "snr_improvement_db"
+  }
+}
