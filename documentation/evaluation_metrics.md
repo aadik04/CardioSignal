@@ -98,6 +98,16 @@ A detection counts if it lies within 150 ms of a beat (the convention of ANSI/AA
 
 These metrics need no clean signal, so they also work on real noisy recordings with annotations. But they evaluate *detector and denoiser together*, and they saturate: on easy signals every method reaches 1. Perfect detection is compatible with a badly distorted waveform.
 
+**The detector's own errors.** For every run with a reference, the detector also runs on the clean reference. *Results and Comparisons* shows this as a row of its own. If it already misses beats there, a missed beat in the output is no evidence against the method. Compare methods with that row, not with a perfect score.
+
+**Limits of the detector.** XQRS looks for energy in the usual QRS band, learns its thresholds from the first beats and adapts them. Unusually wide, low or irregular beats and very short segments are difficult for it. There is only this one detector, so results cannot be checked with a second one.
+
+## Processing time
+
+The time that the steps of a method took, in ms, and the same per minute of signal. Only the computation inside the algorithms counts. Reading data, making noise, building reference inputs, metrics, storage and display are left out. Each method runs once without being timed before its first measurement.
+
+It is a single measurement per run on a computer that also does other things. Compare values within one experiment only. It says nothing about real-time use.
+
 ## What may serve as reference
 
 | Kind | Meaning |
@@ -109,13 +119,35 @@ These metrics need no clean signal, so they also work on real noisy recordings w
 
 The output of an algorithm is never used as ground truth.
 
+### Categories of evidence
+
+| Category | Data | Metrics |
+|---|---|---|
+| 1 | Synthetic signal with a known clean reference | All |
+| 2 | Real recording with controlled added noise, or with a declared pair | All. The reference is a *computational* one. It is not free of noise. |
+| 3 | Recording without a verified clean reference | Beat detection against annotations only |
+
+Every run states its category. Statistics of different categories are never combined. A primary metric that needs a reference is reported as a problem before the run if there is none.
+
+In category 3, the indicators of *Signal Quality* describe the signal. They are not measures of error.
+
 ## Statistics
 
-**Unit of analysis.** Ten noise seeds on one recording are ten measurements of the same heart. Treating them as ten subjects (pseudo-replication) gives p-values that are far too small. Runs are therefore averaged within each recording first, and $n$ counts recordings. With a single recording, seeds become the unit, and a note says that the result does not generalise. Several segments of one recording also count as one recording. If a dataset has several recordings of one person, such as MIT-BIH 201 and 202, include only one of them.
+**Unit of analysis.** Ten noise seeds on one recording are ten measurements of the same heart. Treating them as ten subjects (pseudo-replication) gives p-values that are far too small. Runs are therefore averaged within each recording first, and $n$ counts recordings. With a single recording, seeds become the unit, and a note says that the result does not generalise.
 
-**Summary.** Mean, sample standard deviation, Student $t$ confidence interval of the mean, median and range.
+A recording here means an **independent source**, not a file. These count as one:
 
-**Paired comparison** with a chosen baseline: mean difference with confidence interval, effect size $d_z$ (mean difference divided by the standard deviation of the differences), paired $t$-test, Wilcoxon signed-rank test, and a Shapiro-Wilk check of the differences. The Holm correction covers the methods within one noise condition. It does *not* cover several metrics, conditions or repeated looks at the data.
+- several segments or channels of one recording,
+- noisy and filtered copies and the recording they were made from,
+- NSTDB records made from the same MIT-BIH record, and that record itself,
+- MIT-BIH records 201 and 202, which come from one person,
+- files with identical data.
+
+CardioSignal cannot know that two other files come from one person. State it under *Independent source* in the *Experiment Center*. Use a code, not a name.
+
+**Summary.** Mean, sample standard deviation, Student $t$ confidence interval of the mean, median, quartiles and range. The quartiles use linear interpolation. The interval assumes roughly normal values, which a few units cannot confirm.
+
+**Paired comparison** with a chosen baseline: mean difference with confidence interval, effect size $d_z$ (mean difference divided by the standard deviation of the differences), paired $t$-test, Wilcoxon signed-rank test, and a Shapiro-Wilk check of the differences. Pairs are formed between runs with the identical input. A run without a partner is left out, and a note gives the number. The Holm correction covers the methods within one noise condition, or on request all comparisons shown for the chosen metric. With filters set, that is fewer than the experiment contains. It does *not* cover several metrics or repeated looks at the data.
 
 Notes point out broken or uncheckable assumptions. With fewer than six units, the two-sided Wilcoxon test cannot reach $p < 0.05$ at all.
 

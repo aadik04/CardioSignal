@@ -10,10 +10,11 @@ export const DIRECTION: Record<MetricInfo["better"], string> = {
   zero: "closer to 0 is better",
 };
 
-const GROUPS: Record<MetricInfo["requires"], string> = {
+export const METRIC_GROUPS: Record<MetricInfo["requires"], string> = {
   reference: "Error against the reference",
   "reference+beats": "Shape of the beats",
   beats: "Beat detection",
+  nothing: "Processing time",
 };
 
 export interface MetricColumn {
@@ -81,7 +82,7 @@ export function MetricTable({ columns, unit }: { columns: MetricColumn[]; unit: 
                   {metric.requires !== metrics[index - 1]?.requires && (
                     <tr className="border-b border-line/60">
                       <th scope="colgroup" colSpan={columns.length + 2} className="pt-3 pr-4 pb-1 pl-4 text-left text-xs font-medium text-ink-2">
-                        {GROUPS[metric.requires]}
+                        {METRIC_GROUPS[metric.requires]}
                       </th>
                     </tr>
                   )}

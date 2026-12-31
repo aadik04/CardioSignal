@@ -2,20 +2,26 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { SummaryChart } from "../charts/SummaryChart";
 import { ExperimentStatus, isActive } from "../components/ExperimentStatus";
+import { ComparisonTable } from "../components/ComparisonTable";
+import { MetricChoice } from "../components/MetricChoice";
 import { MetricExplanation } from "../components/MetricTable";
 import { PreviewResults, rolesFor, type ResultTab } from "../components/PreviewResults";
+import { ResultFilters } from "../components/ResultFilters";
 import { SummaryTable } from "../components/SummaryTable";
 import { Button, Checkbox, Details, DownloadLink, Empty, ErrorNotice, Facts, Loading, Notice, PageHeader, Panel, Select, Tabs, Tag } from "../components/ui";
 import { useRange } from "../hooks/useRange";
 import { useRequest } from "../hooks/useRequest";
 import { useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
-import type { Experiment, PairedComparison, Recording, Run, SummaryView } from "../types/api";
+import type { AnalysisOptions, Correction, Experiment, ExperimentOverview, PairedComparison, Recording, Run, SummaryKind, SummaryView } from "../types/api";
 import { dateTime, milliseconds, number, PROCESSING_CLASS, pValue, seconds, unitLabel } from "../utils/format";
+import { applyFilter, BOX_MINIMUM, chartGroups, chartKinds, matches, NO_FILTER, type Match, type ResultFilter } from "../utils/results";
 
-type View = "summary" | "signals" | "runs" | "configuration";
 const PAGE = 100;
 const SHOWN_METHODS = 5;
+
+/** Shown first in the table of methods and metrics, as far as they were computed. */
+const TABLE_METRICS = ["snr_improvement_db", "rmse", "prd_percent", "pearson_r", "log_spectral_distance_db", "r_amplitude_change_percent", "qrs_f1", "processing_time_ms"];
 
 /** Unit shared by all signals of the experiment, or a neutral word if they differ. */
 function signalUnit(experiment: Experiment, recordings: Recording[]): string {
@@ -24,7 +30,9 @@ function signalUnit(experiment: Experiment, recordings: Recording[]): string {
   return units.size === 1 && unit && unit !== "unknown" ? unit : "signal unit";
 }
 
-function Comparisons({ summary, unit }: { summary: SummaryView; unit: string }) {
+function Comparisons({ summary, href }: { summary: SummaryView; href: string }) {
+  const units = new Set(summary.conditions.map((condition) => condition.signal_unit ?? "signal unit"));
+  const unit = units.size === 1 ? [...units][0]! : "signal unit";
   const rows = summary.conditions.flatMap((condition) => condition.comparisons.map((item): [string, PairedComparison] => [condition.noise_label, item]));
   if (rows.length === 0) return null;
   // Notes concern single comparisons; name them unless a note holds for all.
@@ -35,7 +43,7 @@ function Comparisons({ summary, unit }: { summary: SummaryView; unit: string }) 
   const metricUnit = unitLabel(summary.metric.unit, unit);
   const cell = "num px-3 py-1.5 text-right whitespace-nowrap";
   return (
-    <Panel title={`Paired comparison with ${summary.baseline}`} flush>
+    <Panel title={`Paired comparison with ${summary.baseline}`} flush aside={<DownloadLink variant="quiet" href={href}>CSV</DownloadLink>}>
       <div className="overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
@@ -69,7 +77,7 @@ function Comparisons({ summary, unit }: { summary: SummaryView; unit: string }) 
         </table>
       </div>
       <div className="space-y-2 p-4 text-[13px] text-ink-2">
-        <p>Differences are method minus {summary.baseline}, paired by {rows[0]![1].unit}. Holm correction covers the methods within one condition. If the Shapiro p-value is small, prefer the Wilcoxon test.</p>
+        <p>Differences are method minus {summary.baseline}, paired by {[...new Set(rows.map(([, item]) => item.unit))].join(" or ")}. Only runs with the same input form a pair. The Holm correction covers {summary.correction === "all" ? "all comparisons shown here" : "the methods within one condition"}, but not other metrics. If the Shapiro p-value is small, prefer the Wilcoxon test. With few recordings, neither test can say much.</p>
         {notes.length > 0 && (
           <Notice kind="warning">
             <ul className="space-y-1">
@@ -87,21 +95,42 @@ function Comparisons({ summary, unit }: { summary: SummaryView; unit: string }) 
   );
 }
 
-function Summary({ experiment }: { experiment: Experiment }) {
-  const { catalogue, recordings } = useWorkspace();
+type View = "summary" | "table" | "signals" | "runs" | "configuration";
+type FigureFormat = "pdf" | "svg" | "png";
+const FORMATS: { value: FigureFormat; label: string }[] = [{ value: "pdf", label: "PDF" }, { value: "svg", label: "SVG" }, { value: "png", label: "PNG" }];
+
+function NothingMatches() {
+  return (
+    <Panel>
+      <Empty title="No runs match the filter">Remove one of the choices above.</Empty>
+    </Panel>
+  );
+}
+
+function Summary({ experiment, overview, match }: { experiment: Experiment; overview: ExperimentOverview; match: Match }) {
   const labels = useMemo(() => experiment.config.methods.map((item) => item.label), [experiment.config]);
-  const [metric, setMetric] = useState("snr_db");
-  const [baseline, setBaseline] = useState(labels.length > 1 ? labels[0]! : "");
-  const summary = useRequest(JSON.stringify([experiment.id, experiment.status, metric, baseline]), () => api.summary(experiment.id, metric, baseline || null));
-  const unit = signalUnit(experiment, recordings);
-  const info = catalogue?.metrics.find((item) => item.id === metric);
-  const hasValues = summary.data?.conditions.some((condition) => condition.methods.some((item) => item.summary));
+  const known = (id: string | null) => overview.metrics.some((item) => item.id === id);
+  const [metric, setMetric] = useState(known(overview.primary_metric) ? overview.primary_metric! : known("snr_improvement_db") ? "snr_improvement_db" : (overview.metrics[0]?.id ?? ""));
+  const [baseline, setBaseline] = useState(labels.length > 1 ? overview.default_baseline : "");
+  const [confidence, setConfidence] = useState("0.95");
+  const [correction, setCorrection] = useState<Correction>("condition");
+  const [wantedKind, setKind] = useState<SummaryKind>("points");
+  const [format, setFormat] = useState<FigureFormat>("pdf");
+  const options: AnalysisOptions = { ...match, baseline: baseline || null, confidence: Number(confidence), correction };
+  const summary = useRequest(JSON.stringify([experiment.id, metric, options]), (abort) => api.summary(experiment.id, metric, options, abort));
+  const info = overview.metrics.find((item) => item.id === metric);
+  const data = summary.data;
+  const groups = useMemo(() => (data ? chartGroups(data.conditions, data.metric) : []), [data]);
+  const kinds = data ? chartKinds(groups, data.metric) : [];
+  const kind = kinds.some((item) => item.value === wantedKind) ? wantedKind : "points";
   return (
     <div className="space-y-4">
       <Panel>
-        <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
-          <Select label="Metric" value={metric} options={(catalogue?.metrics ?? []).map((item) => ({ value: item.id, label: item.name }))} onChange={setMetric} />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Select label="Metric" value={metric} options={overview.metrics.map((item) => ({ value: item.id, label: item.id === overview.primary_metric ? `${item.name} (primary)` : item.name }))} onChange={setMetric} />
           <Select label="Compare with" value={baseline} options={[{ value: "", label: "No comparison" }, ...labels.map((label) => ({ value: label, label }))]} onChange={setBaseline} />
+          <Select label="Confidence" value={confidence} options={[{ value: "0.9", label: "90%" }, { value: "0.95", label: "95%" }, { value: "0.99", label: "99%" }]} onChange={setConfidence} />
+          <Select label="Holm correction covers" value={correction} options={[{ value: "condition", label: "Methods within one condition" }, { value: "all", label: "All comparisons shown" }]} onChange={setCorrection} disabled={!baseline} />
         </div>
         {info && (
           <div className="mt-3">
@@ -112,16 +141,83 @@ function Summary({ experiment }: { experiment: Experiment }) {
         )}
       </Panel>
       <ErrorNotice error={summary.error} />
-      {!summary.data && summary.loading && <Loading>Computing statistics</Loading>}
-      {summary.data && (
+      {!data && summary.loading && <Loading>Computing statistics</Loading>}
+      {data && (
         <>
-          <Panel title="Mean with confidence interval">
-            {hasValues ? <SummaryChart summary={summary.data} methods={labels} signalUnit={unit} loading={summary.loading} /> : <Empty title="No values for this metric">It may need a clean reference or beat annotations that these recordings do not have. The run table lists the reasons.</Empty>}
+          <Notes items={data.notes} />
+          <Panel
+            title={kind === "box" ? "Distribution over independent units" : `Mean with ${Math.round(100 * data.confidence)}% confidence interval`}
+            aside={<Tabs label="Kind of chart" value={kind} options={kinds} onChange={setKind} />}
+          >
+            {groups.length === 0 ? (
+              <Empty title="No values for this metric">It may need a clean reference or beat annotations that these recordings do not have. The reasons are below the table.</Empty>
+            ) : (
+              <div className="space-y-5">
+                {groups.map((group) => (
+                  <section key={`${group.category}/${group.unit}`}>
+                    {groups.length > 1 && <h3 className="mb-1 text-[13px] font-medium">{overview.categories[group.category]?.name ?? group.category}{data.metric.unit === "signal" && `, ${group.unit}`}</h3>}
+                    <SummaryChart group={group} metric={data.metric} methods={labels} kind={kind} loading={summary.loading} />
+                  </section>
+                ))}
+                <div className="flex flex-wrap items-center gap-3 text-xs text-ink-3">
+                  <p className="min-w-60 flex-1">
+                    {kind === "box" && `Points are single units. Boxes show median and quartiles, whiskers the range, from ${BOX_MINIMUM} units on. `}
+                    {!data.metric.meaningful_zero && "Bars are not offered, because 0 has no special meaning for this metric and their length would mislead."}
+                  </p>
+                  <Tabs label="Figure format" value={format} options={FORMATS} onChange={setFormat} />
+                  <DownloadLink href={api.summaryFigureUrl(experiment.id, metric, kind, format, options)}>Publication figure</DownloadLink>
+                </div>
+              </div>
+            )}
           </Panel>
-          <Panel title="Exact values" flush>
-            <SummaryTable summary={summary.data} methods={labels} signalUnit={unit} />
+          <Panel title="Exact values" flush aside={<DownloadLink variant="quiet" href={api.tableUrl(experiment.id, "summary", [metric], options)}>CSV</DownloadLink>}>
+            <SummaryTable summary={data} methods={labels} />
           </Panel>
-          <Comparisons summary={summary.data} unit={unit} />
+          <Comparisons summary={data} href={api.tableUrl(experiment.id, "comparisons", [metric], options)} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Notes({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <Notice>
+      <ul className="space-y-1">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+function Table({ experiment, overview, match }: { experiment: Experiment; overview: ExperimentOverview; match: Match }) {
+  const labels = useMemo(() => experiment.config.methods.map((item) => item.label), [experiment.config]);
+  const [metrics, setMetrics] = useState(() => {
+    const wanted = [...new Set([...(overview.primary_metric ? [overview.primary_metric] : []), ...TABLE_METRICS])];
+    const known = wanted.filter((id) => overview.metrics.some((item) => item.id === id));
+    return known.length > 0 ? known : overview.metrics.slice(0, 1).map((item) => item.id);
+  });
+  const table = useRequest(metrics.length > 0 ? JSON.stringify([experiment.id, metrics, match]) : null, (abort) => api.table(experiment.id, metrics, match, abort), 150);
+  const notes = [...new Set(table.data?.flatMap((item) => item.notes))];
+  return (
+    <div className="space-y-4">
+      <Panel>
+        <Details summary={`Metrics shown: ${metrics.length} of ${overview.metrics.length}`}>
+          <MetricChoice metrics={overview.metrics} chosen={metrics} onChange={setMetrics} />
+        </Details>
+      </Panel>
+      <ErrorNotice error={table.error} />
+      {metrics.length === 0 && <Notice>Choose at least one metric.</Notice>}
+      {!table.data && table.loading && <Loading>Computing statistics</Loading>}
+      {table.data && (
+        <>
+          <Notes items={notes} />
+          <Panel title="Methods on identical inputs" flush aside={<DownloadLink variant="quiet" href={api.tableUrl(experiment.id, "summary", metrics, match)}>CSV</DownloadLink>}>
+            <ComparisonTable analyses={table.data} methods={labels} />
+          </Panel>
         </>
       )}
     </div>
@@ -153,7 +249,7 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
 
   const [range, setRange] = useRange(`${signal}`);
   const [tab, setTab] = useState<ResultTab>("waveforms");
-  const [format, setFormat] = useState<"pdf" | "svg" | "png">("pdf");
+  const [format, setFormat] = useState<FigureFormat>("pdf");
   const view = { start_s: range?.[0] ?? null, end_s: range?.[1] ?? null, spectrograms: tab === "spectrograms" };
   const comparison = useRequest(first && methods.length > 0 ? JSON.stringify([experiment.id, first.index, methods, view]) : null, (abort) => api.comparison(experiment.id, first!.index, methods, view, abort), 150);
 
@@ -188,7 +284,7 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
       ) : (
         comparison.loading && <Loading>Recomputing signals from the stored configuration</Loading>
       )}
-      <Panel title="Export this condition" aside={<Tabs label="Figure format" value={format} options={[{ value: "pdf", label: "PDF" }, { value: "svg", label: "SVG" }, { value: "png", label: "PNG" }]} onChange={setFormat} />}>
+      <Panel title="Export this condition" aside={<Tabs label="Figure format" value={format} options={FORMATS} onChange={setFormat} />}>
         <ul className="space-y-2">
           {group.map((run) => (
             <li key={run.index} className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -319,12 +415,30 @@ function Configuration({ experiment }: { experiment: Experiment }) {
   );
 }
 
+/** What the results can show, by the kind of reference behind them. */
+function Evidence({ overview }: { overview: ExperimentOverview }) {
+  const categories = Object.values(overview.categories);
+  return (
+    <Notice kind={"synthetic" in overview.categories ? "warning" : "info"}>
+      <ul className="space-y-1">
+        {categories.map((item) => (
+          <li key={item.number}>
+            <span className="font-medium">{item.name}.</span> {item.explanation}
+          </li>
+        ))}
+      </ul>
+      {categories.length > 1 && <p className="mt-1">These kinds are summarised separately.</p>}
+    </Notice>
+  );
+}
+
 function ExperimentResults({ experiment }: { experiment: Experiment }) {
-  const { recordings } = useWorkspace();
   const [view, setView] = useState<View>("summary");
   const active = isActive(experiment);
   const runs = useRequest(active ? null : `${experiment.id}-${experiment.status}`, () => api.runs(experiment.id));
-  const synthetic = experiment.config.recordings.filter((item) => recordings.find((recording) => recording.id === item.recording_id)?.origin === "synthetic").length;
+  const overview = useRequest(active ? null : `${experiment.id}-${experiment.status}`, () => api.overview(experiment.id));
+  const [filter, setFilter] = useState<ResultFilter>(NO_FILTER);
+  const match = useMemo(() => (overview.data ? applyFilter(overview.data, filter) : null), [overview.data, filter]);
   return (
     <div className="space-y-4">
       <Panel>
@@ -336,18 +450,21 @@ function ExperimentResults({ experiment }: { experiment: Experiment }) {
             {experiment.finished_runs} of {experiment.total_runs} runs{experiment.failed_runs > 0 && `, ${experiment.failed_runs} failed`}
           </span>
           <span className="ml-auto flex flex-wrap gap-2">
-            <DownloadLink href={api.exportUrl(experiment.id, "csv")}>CSV</DownloadLink>
-            <DownloadLink href={api.exportUrl(experiment.id, "json")}>JSON</DownloadLink>
+            {!isActive(experiment) && (
+              <>
+                <DownloadLink href={api.packageUrl(experiment.id, false)} title="Design, all runs, statistics, figures and an explanation of every column">Package</DownloadLink>
+                {overview.data?.signals_stored && <DownloadLink href={api.packageUrl(experiment.id, true)} title="The package together with the stored signals of every run">Package with signals</DownloadLink>}
+              </>
+            )}
+            <DownloadLink href={api.experimentDesignUrl(experiment.id)} title="Design file that can be loaded in the Experiment Center, also in another project">Design</DownloadLink>
+            <DownloadLink href={api.exportUrl(experiment.id, "csv")} title="One row per run">Runs as CSV</DownloadLink>
+            <DownloadLink href={api.exportUrl(experiment.id, "json")} title="Everything that is stored about the experiment">JSON</DownloadLink>
           </span>
         </div>
         {experiment.description && <p className="mt-2 max-w-[80ch] text-ink-2">{experiment.description}</p>}
         {experiment.error && <p className="mt-2 text-bad">{experiment.error}</p>}
       </Panel>
-      {synthetic > 0 && (
-        <Notice kind="warning">
-          {synthetic === experiment.config.recordings.length ? "All signals in this experiment are synthetic." : `${synthetic} of ${experiment.config.recordings.length} signals are synthetic.`} The results describe the behaviour of the methods on a mathematical model, not on recorded ECGs.
-        </Notice>
-      )}
+      {overview.data && <Evidence overview={overview.data} />}
       {active ? (
         <Loading>Results appear when the experiment has finished</Loading>
       ) : (
@@ -357,27 +474,37 @@ function ExperimentResults({ experiment }: { experiment: Experiment }) {
             value={view}
             options={[
               { value: "summary", label: "Summary" },
+              { value: "table", label: "Methods and metrics" },
               { value: "signals", label: "Signals" },
               { value: "runs", label: "All runs" },
               { value: "configuration", label: "Configuration" },
             ]}
             onChange={setView}
           />
-          <ErrorNotice error={runs.error} />
+          <ErrorNotice error={runs.error ?? overview.error} />
           {view === "configuration" ? (
             <Configuration experiment={experiment} />
-          ) : !runs.data ? (
-            runs.loading && <Loading>Reading results</Loading>
+          ) : !runs.data || !overview.data ? (
+            (runs.loading || overview.loading) && <Loading>Reading results</Loading>
           ) : runs.data.length === 0 ? (
             <Panel>
               <Empty title="This experiment has no runs">It ended before the first run finished.</Empty>
             </Panel>
-          ) : view === "summary" ? (
-            <Summary experiment={experiment} />
           ) : view === "signals" ? (
             <Signals experiment={experiment} runs={runs.data} />
           ) : (
-            <Runs experiment={experiment} runs={runs.data} />
+            <>
+              <ResultFilters overview={overview.data} methods={experiment.config.methods.map((item) => item.label)} filter={filter} onChange={setFilter} />
+              {!match ? (
+                <NothingMatches />
+              ) : view === "summary" ? (
+                <Summary experiment={experiment} overview={overview.data} match={match} />
+              ) : view === "table" ? (
+                <Table experiment={experiment} overview={overview.data} match={match} />
+              ) : (
+                <Runs experiment={experiment} runs={runs.data.filter((run) => matches(run, overview.data!, match))} />
+              )}
+            </>
           )}
         </>
       )}

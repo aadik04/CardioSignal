@@ -63,9 +63,9 @@ export function Button({
   );
 }
 
-export function DownloadLink({ href, children }: { href: string; children: ReactNode }) {
+export function DownloadLink({ href, children, variant = "secondary", title }: { href: string; children: ReactNode; variant?: keyof typeof BUTTON; title?: string }) {
   return (
-    <a href={href} download className={buttonClass("secondary")}>
+    <a href={href} download title={title} className={buttonClass(variant)}>
       {children}
     </a>
   );

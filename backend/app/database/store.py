@@ -15,7 +15,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+_DESIGNS = """
+CREATE TABLE designs (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    config TEXT NOT NULL
+);
+"""
+
+#: Statements that lead from the version in the key to the next one. They only ever add; stored
+#: experiments and runs stay as they are.
+_MIGRATIONS = {1: _DESIGNS}
 
 _SCHEMA = """
 CREATE TABLE recordings (
@@ -90,11 +104,25 @@ class Store:
         with self._connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                db.executescript(_SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")
-            elif version != SCHEMA_VERSION:
+                self._change_schema(db, _SCHEMA + _DESIGNS, SCHEMA_VERSION)
+            elif version > SCHEMA_VERSION:
                 raise RuntimeError(
-                    f"{path} has schema version {version}, expected {SCHEMA_VERSION}."
+                    f"{path} was written by a later version of CardioSignal (schema {version}, "
+                    f"this version knows {SCHEMA_VERSION}). It was not changed."
                 )
+            for step in range(version, SCHEMA_VERSION) if version else ():
+                self._change_schema(db, _MIGRATIONS[step], step + 1)
+
+    @staticmethod
+    def _change_schema(db: sqlite3.Connection, statements: str, version: int) -> None:
+        """Apply statements and the new version number together, or neither."""
+        try:
+            db.executescript(f"BEGIN IMMEDIATE; {statements} PRAGMA user_version = {version}; "
+                             "COMMIT;")
+        except sqlite3.Error:
+            if db.in_transaction:
+                db.rollback()
+            raise
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -138,6 +166,11 @@ class Store:
             "SELECT description FROM recordings WHERE digest = ? AND name = ?", (digest, name)
         )
         return json.loads(rows[0]["description"]) if rows else None
+
+    def recordings_with_digest(self, digest: str) -> list[dict[str, Any]]:
+        rows = self._rows("SELECT description FROM recordings WHERE digest = ? "
+                          "ORDER BY created_at, id", (digest,))
+        return [json.loads(row["description"]) for row in rows]
 
     def recording_users(self, recording_id: str) -> list[str]:
         rows = self._rows(
@@ -201,6 +234,28 @@ class Store:
             "SELECT result FROM runs WHERE experiment_id = ? ORDER BY run_index", (experiment_id,)
         )
         return [json.loads(row["result"]) for row in rows]
+
+    # Designs: drafts of the researcher, which unlike experiments can change
+
+    def designs(self) -> list[dict[str, Any]]:
+        rows = self._rows("SELECT * FROM designs ORDER BY updated_at DESC, id")
+        return [dict(row) | {"config": json.loads(row["config"])} for row in rows]
+
+    def design(self, design_id: str) -> dict[str, Any] | None:
+        rows = self._rows("SELECT * FROM designs WHERE id = ?", (design_id,))
+        return dict(rows[0]) | {"config": json.loads(rows[0]["config"])} if rows else None
+
+    def add_design(self, row: dict[str, Any]) -> None:
+        self._write("INSERT INTO designs VALUES (?, ?, ?, ?, ?)",
+                    (row["id"], row["name"], row["created_at"], row["updated_at"],
+                     json.dumps(row["config"], allow_nan=False)))
+
+    def update_design(self, design_id: str, name: str, config: dict[str, Any]) -> None:
+        self._write("UPDATE designs SET name = ?, config = ?, updated_at = ? WHERE id = ?",
+                    (name, json.dumps(config, allow_nan=False), now(), design_id))
+
+    def remove_design(self, design_id: str) -> None:
+        self._write("DELETE FROM designs WHERE id = ?", (design_id,))
 
     # Project text
 

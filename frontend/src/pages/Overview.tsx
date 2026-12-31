@@ -113,7 +113,7 @@ function LatestEvaluation() {
   const { experiments, catalogue } = useWorkspace();
   const [metric, setMetric] = useState("snr_db");
   const latest = experiments.find((item) => item.status === "completed" || item.status === "completed_with_failures");
-  const summary = useRequest(latest ? `${latest.id}-${metric}` : null, () => api.summary(latest!.id, metric, null));
+  const summary = useRequest(latest ? `${latest.id}-${metric}` : null, () => api.summary(latest!.id, metric, {}));
   return (
     <Panel
       title="Latest evaluation"

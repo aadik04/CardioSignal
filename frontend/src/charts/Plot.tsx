@@ -12,6 +12,16 @@ const CONFIG: Partial<Config> = {
   toImageButtonOptions: { format: "svg", filename: "cardiosignal" },
 };
 
+type Library = typeof import("plotly.js-dist-min");
+let library: Promise<Library> | null = null;
+
+/** Plotly, loaded once and on first use. */
+function loadPlotly(): Promise<Library> {
+  // The bundle is CommonJS; depending on the bundler it arrives as default or namespace.
+  library ??= import("plotly.js-dist-min").then((module) => ((module as { default?: unknown }).default ?? module) as Library);
+  return library;
+}
+
 /**
  * Thin React wrapper around Plotly.
  *
@@ -41,10 +51,8 @@ export function Plot({
 
   useEffect(() => {
     let active = true;
-    import("plotly.js-dist-min")
-      .then(async (module) => {
-        // The bundle is CommonJS; depending on the bundler it arrives as default or namespace.
-        const Plotly = ((module as { default?: unknown }).default ?? module) as typeof module;
+    loadPlotly()
+      .then(async (Plotly) => {
         const node = element.current;
         if (!active || !node) return;
         const first = !node.dataset.ready;
@@ -77,16 +85,14 @@ export function Plot({
       const next = Math.round(entry?.contentRect.width ?? 0);
       if (next === width || next === 0 || !node.dataset.ready) return;
       width = next;
-      void import("plotly.js-dist-min").then((module) => {
-        const Plotly = ((module as { default?: unknown }).default ?? module) as typeof module;
+      void loadPlotly().then((Plotly) => {
         if (node.isConnected) void Plotly.Plots.resize(node);
       });
     });
     observer.observe(node);
     return () => {
       observer.disconnect();
-      void import("plotly.js-dist-min").then((module) => {
-        const Plotly = ((module as { default?: unknown }).default ?? module) as typeof module;
+      void loadPlotly().then((Plotly) => {
         if (node.dataset.ready && !node.isConnected) Plotly.purge(node);
       });
     };

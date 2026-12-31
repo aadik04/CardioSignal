@@ -8,7 +8,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..core import FloatArray, IntArray, InvalidParameterError, UnknownComponentError
+from ..core import FloatArray, IntArray, InvalidParameterError, Origin, UnknownComponentError
 from .metrics import METRICS, DcMode, error_signal, waveform_metrics
 from .morphology import SHAPE_METRICS, AverageBeat, compare_average_beats
 from .qrs import DEFAULT_TOLERANCE_MS, compare_beats, detect_qrs
@@ -29,6 +29,34 @@ REFERENCE_EXPLANATIONS: dict[str, str] = {
     "none": "No clean reference exists. Reconstruction errors cannot be computed; only "
             "beat detection against annotations and proxy quality indicators are available.",
 }
+
+#: What a result can claim, by the kind of its reference. Results of different categories answer
+#: different questions and are never averaged together.
+EVIDENCE_CATEGORIES: dict[str, dict[str, Any]] = {
+    "synthetic": {
+        "number": 1, "name": "Synthetic signal with a known clean reference",
+        "explanation": "The clean signal is known exactly. Results describe the methods on a "
+                       "mathematical model, not on recorded ECGs."},
+    "controlled": {
+        "number": 2, "name": "Real recording with controlled added noise",
+        "explanation": "The recording before the noise was added serves as computational "
+                       "reference. It is not free of noise, so removing noise that it already "
+                       "contained counts as error."},
+    "no_reference": {
+        "number": 3, "name": "Recording without a verified clean reference",
+        "explanation": "No clean signal is known. Errors, SNR and wave shapes cannot be "
+                       "computed. Only beat detection against annotations is available, which "
+                       "judges detector and method together."},
+}
+
+
+def evidence_category(kind: ReferenceKind, origin: Origin = "measured") -> str:
+    """Key into :data:`EVIDENCE_CATEGORIES` for a reference and the origin of the signal."""
+    if origin == "synthetic" and kind != "none":
+        return "synthetic"
+    return {"synthetic_clean": "synthetic", "original_before_added_noise": "controlled",
+            "paired_recording": "controlled", "none": "no_reference"}[kind]
+
 
 QRS_HALF_WINDOW_S = 0.05
 SPECTRAL_BAND_HZ = (0.5, 40.0)

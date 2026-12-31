@@ -4,7 +4,7 @@ A protocol for comparing denoising methods with CardioSignal so that the conclus
 
 ## 1. State one question
 
-Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 28 metrics, several noise levels and several methods, some comparison will look favourable by chance.
+Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 28 metrics, several noise levels and several methods, some comparison will look favourable by chance. Set the primary metric in the *Experiment Center*. It is stored with the experiment, so everyone can see that it was chosen before the results.
 
 A suitable form: *"For recorded electrode motion between 0 and 12 dB (QRS-amplitude definition), does method A give a lower QRS-region RMSE than method B, averaged over recordings?"*
 
@@ -48,7 +48,7 @@ Tune every method with equal effort. A tuned new method against a baseline with 
 
 ## 7. Decide on the sample size
 
-The recording is the unit. With fewer than 6 recordings, the two-sided Wilcoxon test cannot reach $p<0.05$, whatever the effect. For a paired $t$-test with 80 % power at the two-sided 5 % level, the approximate number of recordings is
+The independent recording is the unit. With fewer than 6 recordings, the two-sided Wilcoxon test cannot reach $p<0.05$, whatever the effect. For a paired $t$-test with 80 % power at the two-sided 5 % level, the approximate number of recordings is
 
 | Expected effect $d_z$ | Recordings |
 |---|---|
@@ -64,7 +64,7 @@ Estimate $d_z$ from a pilot on the *development* recordings.
 1. Run the experiment. Look at failed runs first; a method that fails on difficult recordings otherwise appears better than it is.
 2. Look at the signals of the best, the median and the worst run of each method. The error signal reveals damage that no single number shows.
 3. Repeat the experiment with *Repeat*. All runs should be identical.
-4. Export CSV and JSON and archive both with the manuscript.
+4. Export the package and archive it with the manuscript.
 
 ## 9. Report
 
@@ -72,11 +72,13 @@ Estimate $d_z$ from a pilot on the *development* recordings.
 - SNR definition and scope, noise source, edge exclusion, offset convention.
 - For each method: parameters, processing class, reference input.
 - Mean difference with confidence interval first, then the test and its assumption checks.
-- The correction for multiple comparisons. The built-in Holm correction covers the methods within one condition. Correct for several conditions or metrics separately.
+- The correction for multiple comparisons. The built-in Holm correction covers the methods within one condition, or all comparisons shown for one metric. State which. Correct for several metrics separately.
 - Conditions in which the proposed method is worse. They belong in the main text.
 - Experiment identifiers, configuration digests and software versions.
 
 A result that is not significant does not show that two methods are equal. Judge that from the confidence interval.
+
+[Example experiment](example_experiment.md) shows a complete run with its output and what may be concluded from it.
 
 ## What the platform does not decide
 

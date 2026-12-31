@@ -1,0 +1,269 @@
+{
+  "recordings": {
+    "100": {
+      "wfdb": "mitdb/100",
+      "dataset": "mitdb"
+    },
+    "103": {
+      "wfdb": "mitdb/103",
+      "dataset": "mitdb"
+    },
+    "105": {
+      "wfdb": "mitdb/105",
+      "dataset": "mitdb"
+    },
+    "111": {
+      "wfdb": "mitdb/111",
+      "dataset": "mitdb"
+    },
+    "113": {
+      "wfdb": "mitdb/113",
+      "dataset": "mitdb"
+    },
+    "115": {
+      "wfdb": "mitdb/115",
+      "dataset": "mitdb"
+    },
+    "117": {
+      "wfdb": "mitdb/117",
+      "dataset": "mitdb"
+    },
+    "119": {
+      "wfdb": "mitdb/119",
+      "dataset": "mitdb"
+    },
+    "122": {
+      "wfdb": "mitdb/122",
+      "dataset": "mitdb"
+    },
+    "123": {
+      "wfdb": "mitdb/123",
+      "dataset": "mitdb"
+    }
+  },
+  "experiment": {
+    "name": "Documented example, MIT-BIH recordings",
+    "description": "Question: which type of noise does each fixed method reduce, at which input SNR, and what does it do to a signal without added noise? The recordings before the noise was added are the computational reference. They contain noise of their own, so removing that counts as error.",
+    "recordings": [
+      {
+        "recording_id": "100",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "103",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "105",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "111",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "113",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "115",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "117",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "119",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "122",
+        "start_s": 300,
+        "end_s": 330
+      },
+      {
+        "recording_id": "123",
+        "start_s": 300,
+        "end_s": 330
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Baseline wander, 12 dB",
+        "target_snr_db": 12,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      },
+      {
+        "label": "Baseline wander, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      },
+      {
+        "label": "Baseline wander, 0 dB",
+        "target_snr_db": 0,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      },
+      {
+        "label": "Mains, 12 dB",
+        "target_snr_db": 12,
+        "components": [
+          {
+            "type": "powerline"
+          }
+        ]
+      },
+      {
+        "label": "Mains, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline"
+          }
+        ]
+      },
+      {
+        "label": "Mains, 0 dB",
+        "target_snr_db": 0,
+        "components": [
+          {
+            "type": "powerline"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 12 dB",
+        "target_snr_db": 12,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 0 dB",
+        "target_snr_db": 0,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Butterworth 0.5 to 40 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth 0.5 to 100 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 100,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Chebyshev I 0.5 to 40 Hz",
+        "steps": [
+          {
+            "algorithm": "chebyshev1",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.5,
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Notch 60 Hz",
+        "steps": [
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet sym8, SURE, soft",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 8,
+              "threshold_rule": "sure",
+              "remove_approximation": true
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    },
+    "primary_metric": "snr_improvement_db"
+  }
+}

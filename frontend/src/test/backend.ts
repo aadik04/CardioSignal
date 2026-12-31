@@ -50,6 +50,10 @@ export const catalogue: Catalogue = {
   quality_features: [],
   synthetic_parameters: [spec({ name: "duration_s", label: "Duration", unit: "s", kind: "float", default: 60, minimum: 1, maximum: 3600 })],
   reference_kinds: {},
+  evidence_categories: {
+    synthetic: { number: 1, name: "Synthetic signal", explanation: "Known exactly." },
+    controlled: { number: 2, name: "Real recording with added noise", explanation: "Not free of noise." },
+  },
   datasets: [],
 };
 
@@ -174,6 +178,8 @@ export function fakeBackend(answers: Record<string, Answer> = {}): Call[] {
     "GET /project": project,
     "GET /recordings": [],
     "GET /experiments": [],
+    "GET /designs": [],
+    "POST /experiments/review": { runs: 1, stored_bytes: 0, sources: 1, remarks: [] },
     ...answers,
   };
   vi.stubGlobal("fetch", async (input: string, options: RequestInit = {}) => {

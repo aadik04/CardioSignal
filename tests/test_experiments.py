@@ -9,7 +9,7 @@ import pytest
 import wfdb
 from pydantic import ValidationError
 
-from research_engine.core import ALGORITHMS, Recording
+from research_engine.core import ALGORITHMS, Recording, array_digest
 from research_engine.data import generate_ecg, load_wfdb
 from research_engine.experiments import (
     CLEAN_LABEL,
@@ -265,3 +265,76 @@ def test_chain_classification(provider):
     assert classify(causal, causal) == "causal"
     assert classify(causal, {"algorithm": "notch"}) == "offline_zero_phase"
     assert classify(causal, {"algorithm": "wavelet"}) == "offline_block"
+
+
+# Timing, stored signals and the detector's own errors
+
+
+def test_first_call_costs_are_not_timed(provider, monkeypatch):
+    """A method whose first call is slow must not make the first run look slow."""
+    import time as clock
+
+    algorithm = ALGORITHMS.get("identity")
+    calls = []
+    original = algorithm._apply
+
+    def slow_at_first(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            clock.sleep(0.2)
+        return original(*args)
+
+    monkeypatch.setattr(algorithm, "_apply", slow_at_first)
+    results = list(run_experiment(design(methods=[CONTROL]), provider))
+    assert len(calls) >= 3  # one without timing, then both runs
+    assert all(r.warmed_up and r.elapsed_s < 0.1 for r in results)
+
+
+def test_time_counts_the_algorithm_only(provider, monkeypatch):
+    import time as clock
+
+    from research_engine.experiments import runner
+
+    evaluate = runner.evaluate
+
+    def slow(*args, **kwargs):
+        clock.sleep(0.05)
+        return evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "evaluate", slow)
+    [first, *_] = run_experiment(design(methods=[CONTROL], seeds=[1]), provider)
+    assert first.elapsed_s < 0.04
+
+
+def test_every_completed_run_hands_over_its_signals(provider):
+    broken = {"label": "broken", "steps": [{"algorithm": "notch",
+                                            "parameters": {"frequency_hz": 500}}]}
+    kept = []
+    results = list(run_experiment(
+        design(methods=[CONTROL, broken]), provider,
+        keep=lambda condition, result, output: kept.append(
+            (result.spec.index, array_digest(condition.signal), array_digest(output)))))
+    assert [r.status for r in results] == ["completed", "failed"] * 2
+    assert kept == [(r.spec.index, r.input_digest, r.output_digest)
+                    for r in results if r.status == "completed"]
+
+
+def test_detector_errors_on_the_reference_are_reported(provider):
+    """Annotations that miss a tenth of the beats make the detector look wrong on any signal."""
+    ecg = generate_ecg({"seed": 1, "duration_s": 40})
+    beats = ecg.beat_samples()
+    fewer = np.delete(beats, slice(5, 40, 10))
+    flawed = replace(ecg, annotations=replace(ecg.annotations, samples=fewer,
+                                              symbols=("N",) * fewer.size))
+    [result] = run_experiment(design(methods=[CONTROL], noise_conditions=[]), lambda _: flawed)
+    assert result.detector_metrics["qrs_sensitivity"] == 1
+    assert result.detector_metrics["qrs_ppv"] < 0.95
+    assert result.detector_metrics == {
+        name: result.output_metrics[name] for name in result.detector_metrics}
+
+
+def test_no_detector_result_without_reference_or_request(provider):
+    config = design(recordings=[{"recording_id": "measured"}], noise_conditions=[])
+    assert all(r.detector_metrics == {} for r in run_experiment(config, provider))
+    config = design(evaluation={"metrics": ["rmse"]})
+    assert all(r.detector_metrics == {} for r in run_experiment(config, provider))

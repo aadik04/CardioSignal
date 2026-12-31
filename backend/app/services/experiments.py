@@ -2,47 +2,56 @@
 
 from __future__ import annotations
 
-import csv
 import io
 import json
 import logging
 import queue
+import tempfile
 import threading
 import uuid
 from collections import OrderedDict
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from research_engine.core import EngineError, InvalidParameterError
-from research_engine.evaluation import (
-    METRICS,
-    EvaluationReport,
-    Observation,
-    compare_to_baseline,
-    summarise,
-)
-from research_engine.evaluation.statistics import analysis_unit, unit_values
+from research_engine.evaluation import EVIDENCE_CATEGORIES, METRICS, EvaluationReport
 from research_engine.experiments import (
     ChainResult,
     Condition,
     ExperimentConfig,
+    MetricAnalysis,
+    RecordingFacts,
     RunResult,
     RunSpec,
+    analyse,
+    available_metrics,
     build_condition,
+    check_storage,
     environment,
     evaluate_signal,
     execute_run,
     expand,
+    resolve_design,
+    review_design,
     run_experiment,
+    settings_as_run,
+    source_of,
+    stored_bytes,
+    without_values,
 )
 
 from ..database.store import Store, now
 from ..errors import ConflictError, NotFoundError
-from ..schemas.requests import View
+from ..schemas.requests import AnalysisOptions, View
 from ..settings import Settings
+from .designs import write_design
+from .export import comparison_table, run_table, summary_table, write_package, write_table
 from .presentation import clean, condition_view, failed_method, method_view
 from .recordings import RecordingService
+from .signals import RunSignals, SignalArchive, condition_arrays
 
 logger = logging.getLogger("cardiosignal.experiments")
 
@@ -64,23 +73,11 @@ def run_record(result: RunResult) -> dict[str, Any]:
     })
 
 
-def _noise_columns(run: dict[str, Any]) -> dict[str, Any]:
-    """Every noise component of a run, and what the method left of each type.
-
-    The residues exist for linear methods only, see :mod:`research_engine.experiments.attribution`.
-    """
-    details = next((step["components"] for step in run.get("provenance", [])
-                    if step["operation"] in ("add_noise", "use_stored_noise")), None)
-    breakdown = run.get("error_breakdown") or {"distortion_rms": None, "sources": []}
-    columns: dict[str, Any] = {
-        "noise_types": "+".join(source["type"] for source in breakdown["sources"]) or None,
-        "noise_components": json.dumps(details) if details else None,
-        "distortion_rms": breakdown["distortion_rms"],
-    }
-    for source in breakdown["sources"]:
-        columns[f"noise_rms_{source['type']}"] = source["input_rms"]
-        columns[f"residue_rms_{source['type']}"] = source["output_rms"]
-    return columns
+def default_baseline(config: ExperimentConfig) -> str:
+    """The method that leaves the signal unprocessed, or else the first one."""
+    return next((item.label for item in config.methods
+                 if all(step.algorithm == "identity" for step in item.steps)),
+                config.methods[0].label)
 
 
 class ExperimentService:
@@ -93,6 +90,7 @@ class ExperimentService:
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._cancelled: set[str] = set()
         self._conditions: OrderedDict[str, tuple[Condition, EvaluationReport]] = OrderedDict()
+        self._finished_runs: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -125,7 +123,8 @@ class ExperimentService:
         return self.get(experiment_id)
 
     def _register(self, config: ExperimentConfig, parent_id: str | None) -> str:
-        """Validate references to recordings and store the experiment under a new identifier."""
+        """Check the design and store it, with all settings, under a new identifier."""
+        config = resolve_design(config)
         ids: set[str] = set()
         for selection in config.recordings:
             ids.add(selection.recording_id)
@@ -145,6 +144,7 @@ class ExperimentService:
                         f"{source['name']} already contains added noise. Remove the noise "
                         "conditions, or choose the original recording."
                     )
+        check_storage(config, self._facts(config))
         experiment_id = f"exp_{uuid.uuid4().hex[:12]}"
         self._store.add_experiment({
             "id": experiment_id,
@@ -162,7 +162,19 @@ class ExperimentService:
     def repeat(self, experiment_id: str) -> dict[str, Any]:
         """Run the same configuration again as a new experiment linked to the original."""
         original = self.get(experiment_id)
-        return self.submit(self._config(original), parent_id=experiment_id)
+        config = settings_as_run(self._config(original), self._store.runs(experiment_id))
+        return self.submit(config, parent_id=experiment_id)
+
+    def review(self, config: ExperimentConfig) -> dict[str, Any]:
+        """Judge a design before it runs. Nothing is stored or computed."""
+        facts = self._facts(config)
+        size = stored_bytes(config, facts) if config.store_signals else 0
+        return clean({
+            "runs": config.run_count(), "stored_bytes": size,
+            "sources": len({source_of(item, facts[item.recording_id])
+                            for item in config.recordings}),
+            "remarks": review_design(config, facts),
+        })
 
     def cancel(self, experiment_id: str) -> dict[str, Any]:
         if self.get(experiment_id)["status"] in _FINISHED:
@@ -182,8 +194,27 @@ class ExperimentService:
         return experiment
 
     def runs(self, experiment_id: str) -> list[dict[str, Any]]:
-        self.get(experiment_id)
-        return self._store.runs(experiment_id)
+        """The results of all runs. Those of a finished experiment never change."""
+        with self._lock:
+            if experiment_id in self._finished_runs:
+                self._finished_runs.move_to_end(experiment_id)
+                return self._finished_runs[experiment_id]
+        finished = self.get(experiment_id)["status"] in _FINISHED
+        runs = self._store.runs(experiment_id)
+        if finished:
+            with self._lock:
+                self._finished_runs[experiment_id] = runs
+                while len(self._finished_runs) > 2:
+                    self._finished_runs.popitem(last=False)
+        return runs
+
+    def _facts(self, config: ExperimentConfig) -> dict[str, RecordingFacts]:
+        return {item.recording_id: self._recordings.facts(item.recording_id)
+                for item in config.recordings}
+
+    def _archive(self, experiment_id: str, config: ExperimentConfig) -> SignalArchive:
+        return SignalArchive(self._settings.results / experiment_id / "signals",
+                             len(config.methods))
 
     @staticmethod
     def _config(experiment: dict[str, Any]) -> ExperimentConfig:
@@ -214,8 +245,15 @@ class ExperimentService:
             return
         self._store.set_status(experiment_id, "running", started_at=now())
         config = self._config(self.get(experiment_id))
+        (self._settings.results / experiment_id).mkdir(parents=True, exist_ok=False)
+        archive = self._archive(experiment_id, config)
+
+        def keep(condition: Condition, result: RunResult, output: np.ndarray) -> None:
+            archive.keep(result.spec.index, condition, output)
+
         completed = failed = 0
-        for result in run_experiment(config, self._recordings.get, stopped):
+        for result in run_experiment(config, self._recordings.get, stopped,
+                                     keep if config.store_signals else None):
             self._store.add_run(experiment_id, run_record(result))
             completed += result.status == "completed"
             failed += result.status == "failed"
@@ -234,12 +272,15 @@ class ExperimentService:
         self._store.set_status(experiment_id, **outcome)
 
     def _write_files(self, experiment_id: str, outcome: dict[str, str | None]) -> None:
-        """Write the results folder once. Existing files are never replaced."""
+        """Write the results once. Existing files are never replaced."""
         folder = self._settings.results / experiment_id
-        folder.mkdir(parents=True, exist_ok=False)
-        (folder / "results.json").write_text(self.export_json(experiment_id, outcome),
-                                             encoding="utf-8")
-        (folder / "results.csv").write_text(self.export_csv(experiment_id), encoding="utf-8")
+        for name, text in (
+            ("design.json", self.export_design(experiment_id)),
+            ("results.json", self.export_json(experiment_id, outcome)),
+            ("results.csv", self.export_csv(experiment_id)),
+        ):
+            with (folder / name).open("x", encoding="utf-8") as file:
+                file.write(text)
 
     # Recomputation of signals
 
@@ -272,8 +313,8 @@ class ExperimentService:
     def recompute(self, experiment_id: str, run_index: int) -> tuple[Condition, ChainResult, bool]:
         """Recreate the signals of a run and check them against the stored digest.
 
-        Waveforms are not stored: the configuration determines them. The returned flag says
-        whether the recomputed output is bit-identical to the original one.
+        The configuration determines them. The returned flag says whether the recomputed output is
+        bit-identical to the original one.
         """
         stored = self._run(experiment_id, run_index)
         if stored["status"] != "completed":
@@ -282,6 +323,23 @@ class ExperimentService:
         condition, before = self._condition(config, spec)
         result, chain, _ = execute_run(condition, spec, config.evaluation, before)
         return condition, chain, result.output_digest == stored["output_digest"]
+
+    def signals(self, experiment_id: str, run_index: int) -> RunSignals:
+        """The signals of a run as they were stored, or recomputed if they were not."""
+        run = self._run(experiment_id, run_index)
+        if run["status"] != "completed":
+            raise ConflictError("The run failed, so it has no output signal.")
+        archive = self._archive(experiment_id, self._config(self.get(experiment_id)))
+        if archive.has(run_index):
+            return archive.load(run)
+        condition, chain, identical = self.recompute(experiment_id, run_index)
+        parts = condition_arrays(condition)
+        return RunSignals(
+            condition.fs, condition.bounds[0], condition.signal, chain.output,
+            condition.reference, parts.get("noise"),
+            condition.noise.components if condition.noise else [],
+            [str(kind) for kind in parts.get("noise_component_types", ())], condition.beats,
+            stored=False, identical=identical)
 
     def _run(self, experiment_id: str, run_index: int) -> dict[str, Any]:
         for run in self.runs(experiment_id):
@@ -321,49 +379,55 @@ class ExperimentService:
 
     # Analysis
 
-    def summary(
-        self, experiment_id: str, metric: str, baseline: str | None, confidence: float = 0.95
-    ) -> dict[str, Any]:
-        """Per-condition statistics over independent units, with paired comparisons."""
-        if metric not in METRICS:
-            raise InvalidParameterError(f"Unknown metric '{metric}'.")
-        experiment = self.get(experiment_id)
-        config = self._config(experiment)
-        labels = [method.label for method in config.methods]
-        if baseline is not None and baseline not in labels:
-            raise InvalidParameterError(f"'{baseline}' is not a method of this experiment.")
-        groups: dict[str, list[dict[str, Any]]] = {}
-        for run in self._store.runs(experiment_id):
-            groups.setdefault(run["noise_label"], []).append(run)
-        conditions = []
-        for label, runs in groups.items():
-            observations = [
-                Observation(run["recording_id"], run["seed"], run["method"],
-                            run["output_metrics"][metric])
-                for run in runs
-                if run["status"] == "completed" and run["output_metrics"].get(metric) is not None
-            ]
-            unit = analysis_unit(observations) if observations else None
-            rows = []
-            for method in labels:
-                own = [run for run in runs if run["method"] == method]
-                values = list(unit_values(observations, method, unit).values()) if unit else []
-                rows.append({
-                    "method": method,
-                    "runs": len(own),
-                    "failed": sum(run["status"] == "failed" for run in own),
-                    "without_value": sum(
-                        run["status"] == "completed" and run["output_metrics"].get(metric) is None
-                        for run in own),
-                    "summary": summarise(values, confidence) if values else None,
-                })
-            comparisons = []
-            if baseline and any(item.method == baseline for item in observations):
-                comparisons = compare_to_baseline(observations, baseline, confidence)
-            conditions.append({"noise_label": label, "unit": unit, "methods": rows,
-                               "comparisons": comparisons})
-        return clean({"metric": METRICS[metric].to_dict(), "baseline": baseline,
-                      "confidence": confidence, "conditions": conditions})
+    def analyses(self, experiment_id: str, metrics: Sequence[str] | None,
+                 options: AnalysisOptions) -> list[MetricAnalysis]:
+        """Statistics over independent sources. Without ``metrics``, all that have values."""
+        config = self._config(self.get(experiment_id))
+        runs = self.runs(experiment_id)
+        chosen = list(available_metrics(runs)) if metrics is None else list(metrics)
+        return analyse(
+            runs, config, self._facts(config), chosen, baseline=options.baseline,
+            confidence=options.confidence, correction=options.correction,
+            methods=options.methods, conditions=options.conditions,
+            recordings=options.recordings)
+
+    def summary(self, experiment_id: str, metric: str,
+                options: AnalysisOptions) -> dict[str, Any]:
+        """One metric per condition, with the values of single units and paired comparisons."""
+        return clean(self.analyses(experiment_id, [metric], options)[0])
+
+    def table(self, experiment_id: str, metrics: Sequence[str],
+              options: AnalysisOptions) -> list[dict[str, Any]]:
+        """Several metrics side by side."""
+        return clean([without_values(item)
+                      for item in self.analyses(experiment_id, metrics, options)])
+
+    def overview(self, experiment_id: str) -> dict[str, Any]:
+        """What can be selected: metrics, conditions and recordings."""
+        config = self._config(self.get(experiment_id))
+        runs, facts = self.runs(experiment_id), self._facts(config)
+        metrics = available_metrics(runs)
+        # Any metric leads to the same groups.
+        groups = (analyse(runs, config, facts, [next(iter(metrics))])[0].conditions
+                  if metrics else [])
+        return clean({
+            "metrics": [spec.to_dict() for spec in metrics.values()],
+            "conditions": [vars(group.condition) | {
+                "category": group.category, "window_snr_db": group.window_snr_db}
+                for group in groups],
+            "recordings": [{
+                "id": item.recording_id, "name": facts[item.recording_id].name,
+                "dataset": facts[item.recording_id].dataset,
+                "source": source_of(item, facts[item.recording_id]),
+                "contained_noise": noise.label if (noise := facts[item.recording_id].noise)
+                else None}
+                for item in config.recordings],
+            "categories": {key: EVIDENCE_CATEGORIES[key]
+                           for key in dict.fromkeys(group.category for group in groups)},
+            "default_baseline": default_baseline(config),
+            "primary_metric": config.primary_metric,
+            "signals_stored": self._archive(experiment_id, config).folder.is_dir(),
+        })
 
     def verification(self, experiment_id: str) -> dict[str, Any]:
         """Compare a repeated experiment with its original, run by run."""
@@ -420,76 +484,83 @@ class ExperimentService:
         }
         return json.dumps(document, indent=2, allow_nan=False, ensure_ascii=False)
 
+    def export_design(self, experiment_id: str) -> str:
+        """The design as a file that can be loaded here or in another project."""
+        return write_design(self._config(self.get(experiment_id)).model_dump(mode="json"),
+                            self._recordings)
+
     def export_csv(self, experiment_id: str) -> str:
         """One row per run with full-precision values. Missing values are empty cells."""
         experiment = self.get(experiment_id)
-        noise = {item["label"]: item for item in experiment["config"]["noise_conditions"]}
-        names = {selection["recording_id"]:
-                 self._recordings.describe(selection["recording_id"])["name"]
-                 for selection in experiment["config"]["recordings"]}
-        metrics = experiment["config"]["evaluation"]["metrics"] or list(METRICS)
-        runs = self._store.runs(experiment_id)
-        kinds = sorted({source["type"] for run in runs
-                        for source in (run.get("error_breakdown") or {}).get("sources", [])})
-        columns = [
-            "experiment_id", "run_index", "recording_id", "recording_name", "channel", "start_s",
-            "end_s", "noise_label", "target_snr_db", "snr_definition", "seed", "method", "status",
-            "error", "reference_kind", "processing_class", "uses_privileged_reference",
-            "noise_types", "noise_components", "distortion_rms",
-            *(f"noise_rms_{kind}" for kind in kinds), *(f"residue_rms_{kind}" for kind in kinds),
-            *(f"input_{name}" for name in metrics), *(f"output_{name}" for name in metrics),
-            "elapsed_s", "input_digest", "output_digest",
-        ]
-        buffer = io.StringIO()
-        writer = csv.DictWriter(buffer, columns, lineterminator="\n")
-        writer.writeheader()
-        for run in runs:
-            condition = noise.get(run["noise_label"], {})
-            scaled = condition.get("level_mode") == "snr"
-            writer.writerow({
-                "experiment_id": experiment_id,
-                "run_index": run["index"],
-                "recording_id": run["recording_id"],
-                "recording_name": names[run["recording_id"]],
-                "channel": run["selection"]["channel"],
-                "start_s": run["selection"]["start_s"],
-                "end_s": run["selection"]["end_s"],
-                "noise_label": run["noise_label"],
-                "target_snr_db": condition["target_snr_db"] if scaled else None,
-                "snr_definition": condition["snr_definition"] if scaled else None,
-                "seed": run["seed"],
-                "method": run["method"],
-                "status": run["status"],
-                "error": run["error"]["message"] if run["error"] else None,
-                "reference_kind": run["reference_kind"],
-                "processing_class": run["processing_class"],
-                "uses_privileged_reference": run["uses_privileged_reference"],
-                **_noise_columns(run),
-                **{f"input_{name}": run["input_metrics"].get(name) for name in metrics},
-                **{f"output_{name}": run["output_metrics"].get(name) for name in metrics},
-                "elapsed_s": run["elapsed_s"],
-                "input_digest": run["input_digest"],
-                "output_digest": run["output_digest"],
-            })
-        return buffer.getvalue()
+        facts = self._facts(self._config(experiment))
+        return write_table(*run_table(experiment, self._store.runs(experiment_id), facts))
+
+    def export_table(self, experiment_id: str, kind: str, metrics: Sequence[str] | None,
+                     options: AnalysisOptions) -> str:
+        """The statistics, or the paired comparisons, as a flat table."""
+        analyses = self.analyses(experiment_id, metrics, options)
+        return summary_table(analyses) if kind == "summary" else comparison_table(analyses)
 
     def export_signals(self, experiment_id: str, run_index: int) -> bytes:
         """Full-precision signals of one run as a compressed NPZ archive."""
-        condition, chain, reproduced = self.recompute(experiment_id, run_index)
+        run, data = self._run(experiment_id, run_index), self.signals(experiment_id, run_index)
+        about = self._recordings.facts(run["recording_id"])
         empty = np.array([])
         buffer = io.BytesIO()
         np.savez_compressed(
-            buffer, fs=condition.fs, start_s=condition.bounds[0] / condition.fs,
-            input=condition.signal, output=chain.output,
-            reference=condition.reference if condition.reference is not None else empty,
-            noise=condition.noise.noise if condition.noise else empty,
+            buffer, fs=data.fs, start_s=data.first_sample / data.fs,
+            input=data.input, output=data.output,
+            reference=data.reference if data.reference is not None else empty,
+            noise=data.noise if data.noise is not None else empty,
             # One row per component, named in the same order.
-            noise_components=np.stack(condition.noise.components) if condition.noise else empty,
-            noise_component_types=np.array(
-                [detail["type"] for detail in condition.noise.details] if condition.noise else [],
-                dtype="U64"),
-            beats=condition.beats if condition.beats is not None else empty,
-            identical_to_original_run=reproduced,
+            noise_components=np.stack(data.noise_components) if data.noise_components else empty,
+            noise_component_types=np.array(data.noise_component_types, dtype="U64"),
+            beats=data.beats if data.beats is not None else empty,
+            identical_to_original_run=data.identical, read_from_storage=data.stored,
+            experiment_id=experiment_id, run_index=run_index, method=run["method"],
+            noise_label=run["noise_label"], seed=run["seed"], recording_name=about.name,
+            unit=about.units[run["selection"]["channel"]], reference_kind=run["reference_kind"],
         )
         return buffer.getvalue()
 
+    def export_package(self, experiment_id: str, with_signals: bool) -> Path:
+        """Everything about a finished experiment as a ZIP file. The caller deletes the file."""
+        experiment = self.get(experiment_id)
+        if experiment["status"] not in _FINISHED:
+            raise ConflictError("The experiment has not ended yet.")
+        config = self._config(experiment)
+        runs, facts = self.runs(experiment_id), self._facts(config)
+        archive = self._archive(experiment_id, config)
+        files: dict[str, Path] | None = None
+        index = []
+        if with_signals:
+            files = {}
+            for run in runs:
+                if run["status"] != "completed":
+                    continue
+                number = run["index"]
+                if not archive.has(number):
+                    raise ConflictError(
+                        "This experiment did not store its signals. Export the package without "
+                        "them, or repeat the experiment with storing switched on.")
+                archive.load(run)  # Verifies the checksums before anything leaves the project.
+                paths = archive.input_path(number), archive.output_path(number)
+                files |= {f"signals/{path.name}": path for path in paths}
+                index.append({
+                    "run_index": number, "method": run["method"],
+                    "noise_label": run["noise_label"], "seed": run["seed"],
+                    "recording_name": facts[run["recording_id"]].name,
+                    "input_file": paths[0].name, "output_file": paths[1].name})
+        baseline = default_baseline(config) if len(config.methods) > 1 else None
+        analyses = self.analyses(experiment_id, None, AnalysisOptions(baseline=baseline))
+        with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as file:
+            target = Path(file.name)
+        try:
+            write_package(
+                target, experiment=experiment, runs=runs, facts=facts, analyses=analyses,
+                baseline=baseline, design=self.export_design(experiment_id),
+                results=self.export_json(experiment_id), signals=files, signal_index=index)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return target

@@ -6,6 +6,7 @@ Nothing here downloads data. The values were read from the PhysioNet project pag
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 DATASETS: tuple[dict[str, Any], ...] = (
@@ -59,3 +60,23 @@ DATASETS: tuple[dict[str, Any], ...] = (
         ],
     },
 )
+
+
+def original_record(dataset: str | None, record: str) -> str | None:
+    """The original recording or person behind a record of a known database, or ``None``.
+
+    The noisy records of NSTDB are made from two records of MITDB, and MITDB records 201 and 202
+    come from one person. Counting such records as independent would be pseudo-replication.
+    """
+    if dataset == "nstdb":
+        match = re.fullmatch(r"(118|119)e(?:\d\d|_6)", record)
+        return f"mitdb {match[1]}" if match else None
+    if dataset == "mitdb" and re.fullmatch(r"\d{3}", record):
+        return "mitdb 201 and 202" if record in ("201", "202") else f"mitdb {record}"
+    return None
+
+
+def stated_noise_level(dataset: str | None, record: str) -> float | None:
+    """SNR in dB that the name of a noisy NSTDB record states, by its QRS-amplitude definition."""
+    match = re.fullmatch(r"(?:118|119)e(\d\d|_6)", record) if dataset == "nstdb" else None
+    return float(match[1].replace("_", "-")) if match else None

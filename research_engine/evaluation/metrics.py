@@ -20,7 +20,7 @@ from scipy import signal as sps
 from ..core import FloatArray, InvalidSignalError, is_rounding_error
 
 DcMode = Literal["remove_mean", "raw"]
-Requirement = Literal["reference", "beats", "reference+beats"]
+Requirement = Literal["reference", "beats", "reference+beats", "nothing"]
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,9 @@ class MetricSpec:
     formula: str
     meaning: str
     caution: str
+    #: Whether zero means "none of it", so that the length of a bar is meaningful. The zero of an
+    #: SNR in dB only says that signal and noise are equally strong.
+    meaningful_zero: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -45,7 +48,7 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
                r"10\log_{10}\frac{\sum s^2}{\sum e^2}",
                "Power of the reference relative to the total error.",
                "The error includes waveform distortion as well as residual noise. SNR does not "
-               "say which part of the beat was damaged."),
+               "say which part of the beat was damaged.", meaningful_zero=False),
     MetricSpec("snr_improvement_db", "SNR improvement", "dB", "higher", "reference",
                r"\mathrm{SNR}_{out} - \mathrm{SNR}_{in}",
                "SNR of the output minus SNR of the unprocessed input.",
@@ -181,6 +184,44 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
                "Mean signed timing error. Positive means late.",
                "Reflects detector bias as well as filter delay."),
 )}
+
+
+#: Computing effort. Kept apart from :data:`METRICS`, because it describes the program and not the
+#: signal, and because a repetition gives other values.
+TIMING: dict[str, MetricSpec] = {spec.id: spec for spec in (
+    MetricSpec("processing_time_ms", "Processing time", "ms", "lower", "nothing",
+               r"t_{alg}",
+               "Time that the steps of the method took. Only the computation inside the "
+               "algorithms counts: reading data, making noise, building reference inputs, metrics "
+               "and display are left out. Each method runs once before it is timed.",
+               "Depends on the computer and on what else it does, and grows with the length of "
+               "the segment. Compare values of one experiment only."),
+    MetricSpec("processing_time_per_minute_ms", "Processing time per minute of signal", "ms/min",
+               "lower", "nothing", r"t_{alg} / T_{signal}",
+               "Processing time divided by the length of the segment, which makes segments of "
+               "different length comparable.",
+               "Assumes an effort proportional to the length. For short segments the fixed costs "
+               "dominate. Not a statement about suitability for real-time use."),
+)}
+
+
+def error_part_metrics(noise_types: dict[str, str]) -> dict[str, MetricSpec]:
+    """Definitions of the parts of the error, for noise types given as id and name.
+
+    They exist for linear methods only, see :mod:`research_engine.experiments.attribution`.
+    """
+    specs = [MetricSpec(
+        "distortion_rms", "Distortion of the ECG", "signal", "lower", "reference",
+        r"\operatorname{RMS}(L s - s)",
+        "What the method does to the signal before noise was added.",
+        "Exists for linear methods only. A constant delay counts as distortion.")]
+    specs += [MetricSpec(
+        f"residue_rms_{kind}", f"Remaining noise: {name}", "signal", "lower", "reference",
+        r"\operatorname{RMS}(L v_i)",
+        f"What the method leaves of the component '{name}'.",
+        "Exists for linear methods only. The RMS values of the parts do not add up to the RMSE, "
+        "because the parts can be correlated.") for kind, name in noise_types.items()]
+    return {spec.id: spec for spec in specs}
 
 
 def apply_dc(x: FloatArray, mode: DcMode) -> FloatArray:

@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..adaptive import ReferenceConfig
-from ..evaluation import EvaluationConfig
+from ..evaluation import METRICS, EvaluationConfig
 from ..noise_models import NoiseConfig
 from ..preprocessing import MissingPolicy
 
@@ -47,6 +47,9 @@ class RecordingSelection(BaseModel):
     missing_policy: MissingPolicy = "reject"
     #: Recording declared to be the clean counterpart of this one, sample for sample.
     paired_reference_id: str | None = None
+    #: Name of the person or original recording behind this one. Recordings with the same name
+    #: count as one in the statistics. ``None`` uses what is known, see :mod:`.design`.
+    source: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class ExperimentConfig(BaseModel):
@@ -63,6 +66,17 @@ class ExperimentConfig(BaseModel):
     seeds: list[int] = Field(default_factory=lambda: [1], min_length=1, max_length=500)
     methods: list[MethodConfig] = Field(min_length=1, max_length=30)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+    #: The metric that answers the question, fixed before the results are known.
+    primary_metric: str | None = None
+    #: Keep the signals of every run. Without them they are recomputed from the configuration.
+    store_signals: bool = True
+
+    @field_validator("primary_metric")
+    @classmethod
+    def _known_metric(cls, value: str | None) -> str | None:
+        if value is not None and value not in METRICS:
+            raise ValueError(f"unknown metric '{value}'")
+        return value
 
     @field_validator("seeds")
     @classmethod
@@ -89,6 +103,9 @@ class ExperimentConfig(BaseModel):
             raise ValueError(
                 "a recording with a paired clean reference already contains noise; do not add more"
             )
+        chosen = self.evaluation.metrics
+        if self.primary_metric and chosen is not None and self.primary_metric not in chosen:
+            raise ValueError("the primary metric is not among the selected metrics")
         if self.run_count() > MAX_RUNS:
             raise ValueError(f"the design has {self.run_count()} runs; the limit is {MAX_RUNS}")
         return self
@@ -99,8 +116,17 @@ class ExperimentConfig(BaseModel):
         return len(self.recordings) * (noisy + clean) * len(self.methods)
 
     def digest(self) -> str:
-        """SHA-256 of the scientific content. Name and description do not count."""
-        content = self.model_dump(mode="json", exclude={"name", "description"})
+        """SHA-256 of the scientific content. Name, description and storage do not count.
+
+        The fields that version 0.5.0 added count only if they are set, so that the digests of
+        earlier experiments can still be reproduced.
+        """
+        content = self.model_dump(mode="json", exclude={"name", "description", "store_signals"})
+        if content["primary_metric"] is None:
+            del content["primary_metric"]
+        for selection in content["recordings"]:
+            if selection["source"] is None:
+                del selection["source"]
         canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False)
         return hashlib.sha256(canonical.encode()).hexdigest()
 

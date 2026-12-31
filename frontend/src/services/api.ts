@@ -1,8 +1,11 @@
 import type {
+  AnalysisOptions,
   Catalogue,
+  DesignReview,
   EvaluationConfig,
   Experiment,
   ExperimentConfig,
+  ExperimentOverview,
   Health,
   MethodConfig,
   NoiseConfig,
@@ -14,10 +17,12 @@ import type {
   Recording,
   ResponseView,
   Run,
+  SavedDesign,
   Selection,
   SignalComponent,
   SignalView,
   SpectrumView,
+  SummaryKind,
   SummaryView,
   Verification,
 } from "../types/api";
@@ -73,8 +78,10 @@ function post<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>
   });
 }
 
+type QueryValues = Record<string, string | number | boolean | string[] | null | undefined>;
+
 /** Build a query string, leaving out empty values. */
-export function query(values: Record<string, string | number | boolean | string[] | null | undefined>): string {
+export function query(values: QueryValues): string {
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(values)) {
     if (value === null || value === undefined) continue;
@@ -170,8 +177,28 @@ export const api = {
   cancelExperiment: (id: string) => post<Experiment>(`/experiments/${id}/cancel`),
   runs: (id: string) => request<Run[]>(`/experiments/${id}/runs`),
   verification: (id: string) => request<Verification>(`/experiments/${id}/verification`),
-  summary: (id: string, metric: string, baseline: string | null) =>
-    request<SummaryView>(`/experiments/${id}/summary${query({ metric, baseline })}`),
+  reviewDesign: (config: ExperimentConfig, signal?: AbortSignal) => post<DesignReview>("/experiments/review", config, signal),
+  overview: (id: string) => request<ExperimentOverview>(`/experiments/${id}/overview`),
+  summary: (id: string, metric: string, options: AnalysisOptions, signal?: AbortSignal) =>
+    request<SummaryView>(`/experiments/${id}/summary${query({ metric, ...options })}`, { signal }),
+  table: (id: string, metrics: string[], options: AnalysisOptions, signal?: AbortSignal) =>
+    request<SummaryView[]>(`/experiments/${id}/table${query({ metrics, ...options })}`, { signal }),
+  tableUrl: (id: string, kind: "summary" | "comparisons", metrics: string[], options: AnalysisOptions) =>
+    `/api/experiments/${id}/tables/${kind}.csv${query({ metrics, ...options })}`,
+  summaryFigureUrl: (id: string, metric: string, kind: SummaryKind, format: string, options: AnalysisOptions) =>
+    `/api/experiments/${id}/summary/figure${query({ metric, kind, format, ...options })}`,
+  packageUrl: (id: string, signals: boolean) => `/api/experiments/${id}/package.zip${query({ signals })}`,
+  experimentDesignUrl: (id: string) => `/api/experiments/${id}/design.json`,
+
+  designs: (signal?: AbortSignal) => request<SavedDesign[]>("/designs", { signal }),
+  saveDesign: (config: ExperimentConfig, id: string | null = null) =>
+    id === null
+      ? post<SavedDesign>("/designs", config)
+      : request<SavedDesign>(`/designs/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) }),
+  deleteDesign: (id: string) => request<void>(`/designs/${id}`, { method: "DELETE" }),
+  readDesign: (document: unknown) => post<ExperimentConfig>("/designs/read", { document }),
+  designUrl: (id: string) => `/api/designs/${id}/design.json`,
+
   comparison: (id: string, run_index: number, methods: string[], range: ViewRange, signal?: AbortSignal) =>
     request<PreviewView>(`/experiments/${id}/comparison${query({ run_index, methods, ...range })}`, { signal }),
   exportUrl: (id: string, kind: "csv" | "json") => `/api/experiments/${id}/export.${kind}`,

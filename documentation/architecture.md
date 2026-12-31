@@ -33,7 +33,7 @@ The frontend contains no signal processing. It receives display data and exact m
 | `filtering`, `wavelets`, `adaptive` | Denoising algorithms |
 | `quality_assessment` | Windowed quality indicators and their screening |
 | `evaluation` | Metrics, shape of the average beat, beat matching, spectra, statistics |
-| `experiments` | Declarative designs, their execution, origin of errors, noisy and filtered recordings |
+| `experiments` | Declarative designs, their review and execution, analysis of finished experiments, origin of errors, noisy and filtered recordings |
 | `visualization` | Display decimation and publication figures |
 | `plugins` | Your own algorithms and noise models |
 
@@ -63,13 +63,25 @@ Copy `research_engine/plugins/_template.py`, remove the leading underscore and r
 
 Evaluation and metadata do not belong to the filters. They are in `evaluation` and `experiments`, so a new filter gets them without further work. A filter that declares itself `linear` also gets the split of its error by noise type. The declaration is checked: if the parts do not add up, the split is refused.
 
+### Experiments
+
+| Concern | Module in `experiments` |
+|---|---|
+| What a design consists of, and its digest | `config.py` |
+| Complete settings, independent sources, review before the run | `design.py` |
+| Execution, timing, beat detection on the reference | `runner.py` |
+| Error by noise type | `attribution.py` |
+| Grouping, statistics and comparison tables | `analysis.py` |
+
+`analysis.py` works on the stored run documents, not on the database. The same analysis can therefore be made from an exported `results.json`.
+
 ## Backend
 
 | Part | Responsibility |
 |---|---|
-| `api/` | Routes: recordings, analysis, experiments, system |
-| `schemas/` | Validation of requests, and of the answers about recordings, spectra and previews |
-| `services/` | Recordings, experiments, project text, presentation |
+| `api/` | Routes: recordings, analysis, designs, experiments, system |
+| `schemas/` | Validation of requests, and of the answers about recordings, spectra, previews, designs and summaries |
+| `services/` | Recordings, designs, experiments, stored signals, exports, project text, presentation |
 | `database/` | SQLite with triggers that make results immutable |
 
 Experiments run one at a time in a background thread. Expected failures, such as a cutoff above the Nyquist frequency of one recording, are stored with that run and the experiment continues. If the program stops during an experiment, the experiment is marked *interrupted* at the next start. The interactive API reference is at `http://localhost:8765/docs` while the backend runs. That page loads its viewer from a public content network; nothing else in CardioSignal contacts the internet.
@@ -81,13 +93,16 @@ Experiments run one at a time in a background thread. Expected failures, such as
 | `datasets/raw/` | Uploaded files, unchanged and read-only |
 | `datasets/processed/` | Samples in physical units, as NPZ. For noisy recordings also the clean signal, the noise and its components |
 | `datasets/metadata/` | Description, provenance and SHA-256 digests, as JSON |
-| `experiments/cardiosignal.sqlite3` | Recordings, experiments, runs, project text |
-| `experiments/results/<id>/` | `results.csv` and `results.json`, written once |
+| `experiments/cardiosignal.sqlite3` | Recordings, saved designs, experiments, runs, project text |
+| `experiments/results/<id>/` | `design.json`, `results.csv` and `results.json`, written once |
+| `experiments/results/<id>/signals/` | Input, reference, noise and output of every run, unless the design switches this off |
 | `experiments/logs/` | Backend log |
 
 Set the environment variable `CARDIOSIGNAL_HOME` to keep these folders somewhere else. Git ignores all of them, since recordings may be personal or may not be redistributed.
 
-Waveforms of runs are not stored. The configuration determines them, so they are recomputed on demand and compared with a stored digest. The interface says whether the recomputation was exact.
+The signals of runs are stored in full precision. Runs with the same input share one input file. A stored signal is compared with its digest when it is read. Without stored signals, or for experiments from before version 0.5.0, they are recomputed from the configuration and compared with the digest in the same way. The interface says whether the result was exact. One experiment may store at most 2 GB before compression.
+
+The database has a version. An older one is upgraded when the program starts. An upgrade only adds tables and never changes stored experiments or runs. A database from a newer program is refused.
 
 ### Security
 
@@ -112,4 +127,7 @@ Long signals are reduced for display to the minimum and maximum of each group of
 | One component for each filter family | The cutoff has another meaning in each, which one shared form would hide |
 | Filtered recordings never serve as reference | The output of an algorithm is not the truth |
 | No error split for nonlinear methods | It does not exist, and an estimate would look like a measurement |
+| Saved designs can be changed, experiments cannot | A design is a plan, an experiment is a record |
+| An experiment stores every setting, including defaults | A later change of a default cannot change a repetition |
+| Statistics count independent sources, not files | Twelve NSTDB records are two recordings with different noise levels |
 | Metrics never ranked automatically | They measure different things; see [Evaluation metrics](evaluation_metrics.md) |

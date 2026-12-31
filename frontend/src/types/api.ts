@@ -58,10 +58,19 @@ export interface MetricInfo {
   name: string;
   unit: string;
   better: "higher" | "lower" | "zero";
-  requires: "reference" | "beats" | "reference+beats";
+  requires: "reference" | "beats" | "reference+beats" | "nothing";
   formula: string;
   meaning: string;
   caution: string;
+  /** Zero means "none", so the length of a bar can be read. */
+  meaningful_zero: boolean;
+}
+
+/** What served as clean reference. The three kinds answer different questions. */
+export interface EvidenceCategory {
+  number: number;
+  name: string;
+  explanation: string;
 }
 
 export interface QualityFeatureInfo {
@@ -96,6 +105,7 @@ export interface Catalogue {
   quality_features: QualityFeatureInfo[];
   synthetic_parameters: ParameterSpec[];
   reference_kinds: Record<string, string>;
+  evidence_categories: Record<string, EvidenceCategory>;
   datasets: DatasetInfo[];
 }
 
@@ -211,6 +221,8 @@ export interface Selection {
   end_s: number | null;
   missing_policy?: "reject" | "interpolate";
   paired_reference_id?: string | null;
+  /** Person or original recording. Recordings with the same name count as one. */
+  source?: string | null;
 }
 
 export interface NoiseComponent {
@@ -486,6 +498,26 @@ export interface ExperimentConfig {
   seeds: number[];
   methods: MethodConfig[];
   evaluation: EvaluationConfig;
+  /** Experiments of earlier versions do not have the last two fields. */
+  primary_metric?: string | null;
+  store_signals?: boolean;
+}
+
+/** A named design that can still be changed. */
+export interface SavedDesign {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+  config: ExperimentConfig;
+}
+
+export interface DesignReview {
+  runs: number;
+  stored_bytes: number;
+  /** Independent recordings, the sample size of the statistics. */
+  sources: number;
+  remarks: { kind: "problem" | "caution" | "note"; text: string }[];
 }
 
 export type ExperimentStatus =
@@ -543,6 +575,8 @@ export interface SummaryStatistics {
   ci_low: number | null;
   ci_high: number | null;
   median: number;
+  q1: number;
+  q3: number;
   minimum: number;
   maximum: number;
 }
@@ -564,22 +598,78 @@ export interface PairedComparison {
   notes: string[];
 }
 
+export interface ConditionInfo {
+  label: string;
+  types: string[];
+  target_snr_db: number | null;
+  snr_definition: "power" | "qrs_amplitude" | null;
+  /** Conditions that differ only in their target SNR share a series. */
+  series: string | null;
+}
+
+export interface MethodSummary {
+  method: string;
+  runs: number;
+  failed: number;
+  without_value: number;
+  reasons: string[];
+  summary: SummaryStatistics | null;
+  /** One mean per independent recording, or per seed if there is only one recording. */
+  values: { unit: string; value: number }[];
+  processing_class: ProcessingClass | null;
+  uses_privileged_reference: boolean;
+}
+
+/** One metric in one noise condition and one category of evidence. */
+export interface ConditionSummary {
+  noise_label: string;
+  condition: ConditionInfo;
+  category: string;
+  unit: "recording" | "seed" | null;
+  signal_unit: string | null;
+  methods: MethodSummary[];
+  /** The signal before processing. */
+  input: SummaryStatistics | null;
+  /** Beat detector on the clean reference. */
+  detector: SummaryStatistics | null;
+  comparisons: PairedComparison[];
+  unavailable: string | null;
+  window_snr_db: [number, number] | null;
+}
+
 export interface SummaryView {
   metric: MetricInfo;
   baseline: string | null;
   confidence: number;
-  conditions: {
-    noise_label: string;
-    unit: "recording" | "seed" | null;
-    methods: {
-      method: string;
-      runs: number;
-      failed: number;
-      without_value: number;
-      summary: SummaryStatistics | null;
-    }[];
-    comparisons: PairedComparison[];
-  }[];
+  correction: Correction;
+  conditions: ConditionSummary[];
+  notes: string[];
+}
+
+/** What the Holm correction covers. */
+export type Correction = "condition" | "all";
+
+/** Selection of runs and settings of the statistics. Missing lists select everything. */
+export interface AnalysisOptions {
+  baseline?: string | null;
+  confidence?: number;
+  correction?: Correction;
+  methods?: string[] | null;
+  conditions?: string[] | null;
+  recordings?: string[] | null;
+}
+
+export type SummaryKind = "points" | "bars" | "box" | "lines" | "types";
+
+export interface ExperimentOverview {
+  metrics: MetricInfo[];
+  conditions: (ConditionInfo & { category: string; window_snr_db: [number, number] | null })[];
+  /** `contained_noise` labels the noise that came with the recording. */
+  recordings: { id: string; name: string; dataset: string | null; source: string; contained_noise: string | null }[];
+  categories: Record<string, EvidenceCategory>;
+  default_baseline: string;
+  primary_metric: string | null;
+  signals_stored: boolean;
 }
 
 export interface Verification {

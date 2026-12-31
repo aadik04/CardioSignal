@@ -7,6 +7,7 @@ backend, command-line scripts and tests.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -27,13 +28,16 @@ from ..core import (
     array_digest,
     segment_bounds,
 )
-from ..evaluation import EvaluationConfig, EvaluationReport, ReferenceKind, evaluate
+from ..evaluation import METRICS, EvaluationConfig, EvaluationReport, ReferenceKind, evaluate
 from ..noise_models import NoiseConfig, NoiseRealisation, describe_stored_noise, inject_noise
 from ..preprocessing import handle_missing
 from .attribution import attribute_error
 from .config import CLEAN_LABEL, ExperimentConfig, MethodConfig, RecordingSelection
 
 RecordingProvider = Callable[[str], Recording]
+
+#: Metrics that depend on the beat detector and not on a clean reference.
+DETECTION_METRICS = tuple(name for name, spec in METRICS.items() if spec.requires == "beats")
 
 
 @dataclass
@@ -321,6 +325,23 @@ def evaluate_signal(
                     expected_lag=round(delay_samples))
 
 
+def detector_on_reference(
+    condition: Condition, config: EvaluationConfig
+) -> dict[str, float | None]:
+    """Beat detection on the clean reference itself.
+
+    The detector makes mistakes even there. Without this result they would look like damage done
+    by the noise or by the method.
+    """
+    chosen = [name for name in config.metrics or METRICS if name in DETECTION_METRICS]
+    if condition.reference is None or condition.beats is None or not chosen:
+        return {}
+    report = evaluate(condition.reference, condition.fs, reference=None, reference_kind="none",
+                      beats=condition.beats,
+                      config=config.model_copy(update={"metrics": chosen}))
+    return report.values if report.beat_counts is not None else {}
+
+
 @dataclass
 class RunSpec:
     """Position of one run in the factorial design."""
@@ -360,6 +381,11 @@ class RunResult:
     elapsed_s: float | None = None
     #: Distortion and residue of each noise type, see :mod:`.attribution`.
     error_breakdown: dict[str, Any] | None = None
+    #: Beat detection on the clean reference: what the detector gets wrong without any noise or
+    #: filter. Empty without a reference or without annotated beats.
+    detector_metrics: dict[str, float | None] = field(default_factory=dict)
+    #: The method ran once before it was timed. Results of versions before 0.5.0 lack this.
+    warmed_up: bool = False
 
 
 def expand(config: ExperimentConfig) -> list[RunSpec]:
@@ -394,12 +420,15 @@ def process_and_evaluate(
 def execute_run(
     condition: Condition, spec: RunSpec, evaluation: EvaluationConfig,
     input_report: EvaluationReport | None = None,
+    detector: dict[str, float | None] | None = None,
 ) -> tuple[RunResult, ChainResult, EvaluationReport]:
     """Process and evaluate one run on a prepared condition.
 
     The first result is what an experiment stores. The others hold the signals behind it.
     """
     before = input_report or evaluate_signal(condition, condition.signal, evaluation)
+    if detector is None:
+        detector = detector_on_reference(condition, evaluation)
     chain, after = process_and_evaluate(condition, spec.method, evaluation)
     result = RunResult(
         spec=spec,
@@ -421,21 +450,36 @@ def execute_run(
         window_s=after.window_s,
         elapsed_s=chain.elapsed_s,
         error_breakdown=attribute_error(condition, spec.method, chain, evaluation),
+        detector_metrics=detector,
     )
     return result, chain, after
+
+
+def _warm_up(condition: Condition, method: MethodConfig) -> None:
+    """Run a method once without using the result.
+
+    The first call of a library function includes one-time costs, such as filling caches. They
+    would be charged to whichever run happens to come first.
+    """
+    # A failure is not reported here, because the run itself will fail in the same way.
+    with contextlib.suppress(EngineError):
+        run_chain(condition, method)
 
 
 def run_experiment(
     config: ExperimentConfig,
     provider: RecordingProvider,
     should_stop: Callable[[], bool] = lambda: False,
+    keep: Callable[[Condition, RunResult, FloatArray], None] | None = None,
 ) -> Iterator[RunResult]:
     """Yield the result of every run in design order.
 
     An anticipated failure, such as an invalid cutoff for one recording's sampling frequency,
     is recorded on that run and the experiment continues. Programming errors propagate.
+    ``keep`` receives the condition, the result and the output signal of every completed run.
     """
     shared: dict[str, Any] = {}
+    warm: set[tuple[str, float, int]] = set()
     for spec in expand(config):
         if should_stop():
             return
@@ -449,10 +493,22 @@ def run_experiment(
                     shared["input"] = evaluate_signal(
                         condition, condition.signal, config.evaluation
                     )
+                    shared["detector"] = detector_on_reference(condition, config.evaluation)
                 except EngineError as error:
                     shared["error"] = error
             if shared["error"] is not None:
                 raise shared["error"]
-            yield execute_run(shared["condition"], spec, config.evaluation, shared["input"])[0]
+            condition = shared["condition"]
+            situation = spec.method.label, condition.fs, condition.signal.size
+            if situation not in warm:
+                warm.add(situation)
+                _warm_up(condition, spec.method)
+            result, chain, _ = execute_run(condition, spec, config.evaluation, shared["input"],
+                                           shared["detector"])
+            result.warmed_up = True
         except EngineError as error:
             yield RunResult(spec, "failed", {"code": error.code, "message": str(error)})
+            continue
+        if keep is not None:
+            keep(condition, result, chain.output)
+        yield result

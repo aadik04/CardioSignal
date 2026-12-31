@@ -17,13 +17,22 @@ The configuration, the recordings and the software determine all results. Nothin
 | For each experiment | For each run |
 |---|---|
 | Identifier `exp_…`, never reused | Recording, channel, segment |
-| Complete configuration | Noise condition and seed |
+| Complete configuration, with every default written out | Noise condition and seed, target and achieved SNR |
 | Digest of the configuration, without name and description | Method with resolved parameters and algorithm versions |
 | Versions of Python, NumPy, SciPy, PyWavelets, WFDB and others | Metrics of input and output, reasons for missing values |
 | Digest of the engine's source code, including plugins | Digests of the input and output signals |
+| Primary metric and category of evidence | Input, reference, noise and output signals, unless switched off |
 | Times and status | Processing time, warnings, error message |
 
 Stored runs and configurations cannot be changed or deleted through the program; the database rejects it. Corrections are made by running a new experiment.
+
+## Designs
+
+A design is the plan of an experiment. In the *Experiment Center* you can save it, load it, copy it, change it and write it to a file. *Use as new design* fills the form from a finished experiment. Changing a design never affects experiments that were made with it.
+
+A design file names its recordings by content. In another project, synthetic recordings are generated again and checked against their digest. Measured recordings must be imported there first, because the file holds no samples.
+
+Before an experiment starts, the *Experiment Center* reviews the design. A *problem* means that runs or the primary metric will fail. A *caution* limits what the results can show, for example too few independent recordings.
 
 ## Repeating an experiment
 
@@ -38,6 +47,8 @@ Stored runs and configurations cannot be changed or deleted through the program;
 Bit-identical results are to be expected on the same computer with the same versions. They are **not** guaranteed across processors or library versions.
 
 Processing time is a measurement and varies. It is excluded from the comparison.
+
+Experiments store all settings. Those from before version 0.5.0 stored only the settings that were given, but each run lists the ones it used, and a repetition takes them from there. A changed default therefore does not affect a repetition. A changed algorithm does.
 
 ## Random seeds
 
@@ -64,6 +75,18 @@ Version 0.4.0 changed **no** existing number. The output of 148 configurations o
 - ten metrics: SNR improvement, RMSE at the ends and the shape of the average beat.
 - noise provenance in exports, see below.
 
+Version 0.5.0 changed **no** signal and no metric of a run. An experiment of 390 runs made with version 0.4.0 was repeated, and all runs were bit-identical. Changed are:
+
+| Change in 0.5.0 | Effect |
+|---|---|
+| Statistics count independent sources instead of files | Smaller $n$ if several files come from one recording, as in NSTDB |
+| Pairs are formed run by run | Different mean differences if one of the two methods failed in some runs |
+| Every method runs once before it is timed | The first processing time no longer contains one-time costs |
+
+The digest of a configuration is unchanged for designs without a primary metric and a stated source, if they state the same settings. Since defaults are now written out, a new run of an old design usually has a new digest.
+
+The digest of a configuration contains the identifiers of the recordings, which every project assigns itself. It can be compared **within one project** only. To compare experiments of two projects, use the design files and the digests of the input and output signals, which every row of the run table contains.
+
 The other noise models of version 0.3.0 were compared with version 0.2.0 and give identical samples.
 
 ## Recreating the software
@@ -81,11 +104,29 @@ The other noise models of version 0.3.0 were compared with version 0.2.0 and giv
 | Format | Content |
 |---|---|
 | JSON | Everything: configuration, environment, recordings, metric definitions, runs |
-| CSV | One row per run at full precision, for statistics software |
+| CSV | One row per run at full precision, for statistics software. Also the statistics, the paired comparisons and the comparison table |
 | NPZ | Signals of one run: input, output, reference, noise, each noise component, beats, sampling frequency |
-| PDF, SVG, PNG | Figure of one run |
+| PDF, SVG, PNG | Figure of one run, and figures of the statistics |
+| Design file | The complete design, for this or another project |
+| Package | All of the above in one ZIP file, see below |
 
-`results.json` and `results.csv` are also written to `experiments/results/<id>/` when an experiment ends.
+`design.json`, `results.json` and `results.csv` are also written to `experiments/results/<id>/` when an experiment ends.
+
+### The package
+
+It is meant to be understood without CardioSignal:
+
+| File | Content |
+|---|---|
+| `README.md` | What was done, conventions, limits of the evidence |
+| `design.json` | The design with all settings |
+| `results.json` | Everything stored, with the reason for every missing value |
+| `runs.csv`, `summary.csv`, `comparisons.csv` | Runs, statistics, paired comparisons |
+| `columns.csv` | Meaning and unit of every column |
+| `figures/` | Figures of the primary metric |
+| `signals/` | Optional. Input and output of every run in full precision |
+
+A package with signals contains the recordings, or parts of them. Check the licence of the data before you pass it on.
 
 Read the CSV with pandas:
 
@@ -94,10 +135,10 @@ import pandas as pd
 
 runs = pd.read_csv("results.csv")
 completed = runs[runs.status == "completed"]
-per_recording = completed.groupby(["noise_label", "method", "recording_id"]).output_qrs_rmse.mean()
+per_source = completed.groupby(["noise_label", "method", "independent_source"]).output_qrs_rmse.mean()
 ```
 
-The grouping by recording matters: seeds are not independent units. See [Evaluation metrics](evaluation_metrics.md).
+The grouping by independent source matters: seeds, segments and noisy copies of one recording are not independent units. In exports from before version 0.5.0, use `recording_id`. See [Evaluation metrics](evaluation_metrics.md).
 
 ### Noise provenance
 
@@ -120,7 +161,7 @@ Runs without added noise leave these columns empty. Experiments run before versi
 ## Checklist for a manuscript
 
 - [ ] Experiment identifiers and configuration digests listed
-- [ ] JSON and CSV exports archived
+- [ ] Package archived
 - [ ] Repetition performed, result stated
 - [ ] Dataset versions and DOIs cited
 - [ ] Lock file and source code archived, including plugins

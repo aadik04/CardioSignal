@@ -12,8 +12,9 @@ those names take the place of recording identifiers::
                     "c": {"csv": "mine.csv", "fs": 250}},
      "experiment": {"name": "...", "recordings": [{"recording_id": "a"}], "methods": [...]}}
 
-Relative paths are resolved against ``--data``. Results go to the same project as those of the
-interface and appear there. Nothing is downloaded.
+Designs that the interface exports have the same form and work here as well. Relative paths are
+resolved against ``--data``. Results go to the same project as those of the interface and appear
+there. Nothing is downloaded.
 """
 
 from __future__ import annotations
@@ -29,58 +30,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pydantic import ValidationError
 
 from backend.app.database.store import Store
-from backend.app.errors import NotFoundError
+from backend.app.errors import ConflictError, NotFoundError
+from backend.app.services.designs import read_design
 from backend.app.services.experiments import ExperimentService
 from backend.app.services.recordings import RecordingService
 from backend.app.settings import Settings, load_settings
-from research_engine.core import EngineError, InvalidParameterError
-from research_engine.experiments import ExperimentConfig
-
-
-def import_source(recordings: RecordingService, name: str, source: dict[str, Any],
-                  data: Path) -> str:
-    """Import one recording, or find it if it was imported before. Returns its identifier."""
-    options = dict(source)
-    kinds = [kind for kind in ("synthetic", "wfdb", "csv") if kind in options]
-    if len(kinds) != 1:
-        raise InvalidParameterError(
-            f"Recording '{name}' needs exactly one of: synthetic, wfdb, csv.")
-    kind = kinds[0]
-    value = options.pop(kind)
-    allowed = {"synthetic": set(), "wfdb": {"dataset", "annotator"},
-               "csv": {"fs", "time_unit", "units"}}[kind]
-    if unknown := set(options) - allowed:
-        raise InvalidParameterError(f"Recording '{name}': unknown options {sorted(unknown)}.")
-    if kind == "synthetic":
-        return recordings.create_synthetic(value, name)["id"]
-    path = (data / value).resolve()
-    if kind == "csv":
-        if not path.is_file():
-            raise InvalidParameterError(f"Recording '{name}': {path} does not exist.")
-        return recordings.import_csv(path.name, path.read_bytes(), **options)["id"]
-    return recordings.import_wfdb_path(str(path.parent), path.name, options.get("annotator", "atr"),
-                                       options.get("dataset"))["id"]
-
-
-def resolve_names(experiment: dict[str, Any], identifiers: dict[str, str]) -> dict[str, Any]:
-    """Replace recording names by identifiers wherever a configuration refers to a recording."""
-
-    def identifier(name: str) -> str:
-        if name not in identifiers:
-            raise InvalidParameterError(f"'{name}' is not listed under \"recordings\".")
-        return identifiers[name]
-
-    resolved = json.loads(json.dumps(experiment))
-    for selection in resolved.get("recordings", []):
-        for key in ("recording_id", "paired_reference_id"):
-            if selection.get(key):
-                selection[key] = identifier(selection[key])
-    for noise in resolved.get("noise_conditions", []):
-        for component in noise.get("components", []):
-            parameters = component.get("parameters", {})
-            if parameters.get("recording_id"):
-                parameters["recording_id"] = identifier(parameters["recording_id"])
-    return resolved
+from research_engine.core import EngineError
 
 
 def run(document: dict[str, Any], settings: Settings, data: Path) -> dict[str, Any]:
@@ -88,11 +43,12 @@ def run(document: dict[str, Any], settings: Settings, data: Path) -> dict[str, A
     settings.create_directories()
     store = Store(settings.database)
     recordings = RecordingService(settings, store)
-    identifiers = {name: import_source(recordings, name, source, data)
-                   for name, source in document["recordings"].items()}
-    config = ExperimentConfig.model_validate(resolve_names(document["experiment"], identifiers))
+    config = read_design(document, recordings, data)
+    service = ExperimentService(settings, store, recordings)
+    for remark in service.review(config)["remarks"]:
+        print(f"{remark['kind'].capitalize()}: {remark['text']}", flush=True)
     print(f"{config.name}: {config.run_count()} runs", flush=True)
-    return ExperimentService(settings, store, recordings).run_now(config)
+    return service.run_now(config)
 
 
 def main() -> int:
@@ -104,10 +60,9 @@ def main() -> int:
     settings = load_settings()
     try:
         document = json.loads(arguments.configuration.read_text(encoding="utf-8"))
-        if not isinstance(document, dict) or not {"recordings", "experiment"} <= set(document):
-            raise InvalidParameterError('The file needs the parts "recordings" and "experiment".')
         result = run(document, settings, arguments.data)
-    except (OSError, json.JSONDecodeError, ValidationError, EngineError, NotFoundError) as error:
+    except (OSError, json.JSONDecodeError, ValidationError, EngineError, NotFoundError,
+            ConflictError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     folder = settings.results / result["id"]

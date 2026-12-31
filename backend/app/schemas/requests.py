@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from research_engine.evaluation import EvaluationConfig
 from research_engine.experiments import MethodConfig, RecordingSelection
+from research_engine.experiments.analysis import Correction
 from research_engine.noise_models import NoiseConfig
 from research_engine.quality_assessment import QualityConfig, QualityRule
 
@@ -93,6 +94,24 @@ class QualityRequest(Request):
     rules: list[QualityRule] = Field(default_factory=list, max_length=20)
     #: SNR below which a window counts as low quality. Chosen by the researcher.
     snr_threshold_db: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class AnalysisOptions(Request):
+    """How the runs of an experiment are selected and compared. ``None`` selects everything."""
+
+    baseline: str | None = None
+    confidence: float = Field(default=0.95, gt=0, lt=1)
+    #: What the Holm correction covers: the methods within one condition, or all comparisons.
+    correction: Correction = "condition"
+    methods: list[str] | None = None
+    conditions: list[str] | None = None
+    recordings: list[str] | None = None
+
+
+class DesignFile(Request):
+    """The content of a design file, checked by :mod:`backend.app.services.designs`."""
+
+    document: dict[str, Any]
 
 
 class ProjectText(Request):

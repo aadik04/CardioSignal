@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from ..database.store import Store
+from ..services.designs import DesignService
 from ..services.experiments import ExperimentService
 from ..services.project import ProjectService
 from ..services.recordings import RecordingService
@@ -20,6 +21,7 @@ class Services:
     store: Store
     recordings: RecordingService
     experiments: ExperimentService
+    designs: DesignService
     project: ProjectService
 
 

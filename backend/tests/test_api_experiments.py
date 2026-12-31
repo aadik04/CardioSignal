@@ -22,7 +22,8 @@ def test_complete_workflow(client, recording, run, settings):
     assert runs[1]["output_metrics"]["snr_db"] > runs[1]["input_metrics"]["snr_db"]
     assert runs[1]["steps"][0]["version"]
     folder = settings.results / experiment["id"]
-    assert {p.name for p in folder.iterdir()} == {"results.json", "results.csv"}
+    assert {p.name for p in folder.iterdir()} == {
+        "design.json", "results.json", "results.csv", "signals"}
 
 
 def test_exports_agree_with_the_stored_values(client, recording, run):

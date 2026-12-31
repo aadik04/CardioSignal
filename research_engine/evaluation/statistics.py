@@ -5,6 +5,13 @@ measurements of the same heart; treating them as ten subjects gives far too smal
 Runs are therefore averaged within each recording before recordings are compared. If there is
 only one recording, a test across seeds is still possible, but it supports statements about
 noise realisations on that recording only, and the result says so.
+
+``Observation.recording`` names the independent *source*. Files that come from one person or
+one original recording must share it; see :mod:`research_engine.experiments.design`.
+
+Comparisons are paired run by run: only runs in which both methods saw the identical input
+(same segment, same seed) and both have a value enter. Averages over different sets of noise
+would otherwise be compared as if they were paired.
 """
 
 from __future__ import annotations
@@ -27,6 +34,13 @@ class Observation:
     seed: int
     method: str
     value: float
+    #: Which input within the recording: file, channel and interval.
+    segment: Hashable = None
+
+    @property
+    def input(self) -> tuple[Hashable, Hashable, int]:
+        """Identifies the input signal. Two methods with the same one form a pair."""
+        return self.recording, self.segment, self.seed
 
 
 @dataclass
@@ -39,10 +53,13 @@ class Summary:
     median: float
     minimum: float
     maximum: float
+    #: Quartiles by linear interpolation (NumPy's default, type 7 of Hyndman and Fan 1996).
+    q1: float
+    q3: float
 
 
 def summarise(values: Sequence[float], confidence: float = 0.95) -> Summary:
-    """Mean, sample SD (n - 1) and Student t confidence interval of the mean."""
+    """Mean, sample SD (n - 1), Student t confidence interval of the mean, and quartiles."""
     x = np.asarray(values, dtype=np.float64)
     if x.size == 0 or not np.isfinite(x).all():
         raise InvalidParameterError("A summary needs at least one finite value.")
@@ -54,8 +71,9 @@ def summarise(values: Sequence[float], confidence: float = 0.95) -> Summary:
         sd = float(np.std(x, ddof=1))
         half = float(stats.t.ppf(0.5 + confidence / 2, x.size - 1)) * sd / math.sqrt(x.size)
         low, high = mean - half, mean + half
-    return Summary(int(x.size), mean, sd, low, high, float(np.median(x)), float(x.min()),
-                   float(x.max()))
+    q1, median, q3 = (float(value) for value in np.quantile(x, (0.25, 0.5, 0.75)))
+    return Summary(int(x.size), mean, sd, low, high, median, float(x.min()), float(x.max()),
+                   q1, q3)
 
 
 @dataclass
@@ -82,11 +100,14 @@ def unit_values(
     observations: Sequence[Observation], method: str, unit: str
 ) -> dict[Hashable, float]:
     """Mean value of ``method`` per independent unit."""
+    return _unit_means([item for item in observations if item.method == method], unit)
+
+
+def _unit_means(observations: Sequence[Observation], unit: str) -> dict[Hashable, float]:
     groups: dict[Hashable, list[float]] = {}
     for item in observations:
-        if item.method == method:
-            key = item.recording if unit == "recording" else (item.recording, item.seed)
-            groups.setdefault(key, []).append(item.value)
+        key = item.recording if unit == "recording" else (item.recording, item.seed)
+        groups.setdefault(key, []).append(item.value)
     return {key: float(np.mean(values)) for key, values in groups.items()}
 
 
@@ -118,29 +139,41 @@ def compare_to_baseline(
     if baseline not in methods:
         raise InvalidParameterError(f"The baseline '{baseline}' has no results.")
     unit = analysis_unit(observations)
-    reference = unit_values(observations, baseline, unit)
+    own = {item.input: item for item in observations if item.method == baseline}
     results: list[PairedComparison] = []
     for method in methods:
         if method == baseline:
             continue
-        other = unit_values(observations, method, unit)
-        shared = [key for key in reference if key in other]
-        if not shared:
+        pairs = [(item, own[item.input]) for item in observations
+                 if item.method == method and item.input in own]
+        if not pairs:
             continue
-        difference = np.array([other[key] - reference[key] for key in shared])
-        results.append(_paired(difference, method, baseline, unit, confidence))
-        unmatched = len(set(reference) ^ set(other))
+        differences = [
+            Observation(new.recording, new.seed, method, new.value - old.value, new.segment)
+            for new, old in pairs
+        ]
+        per_unit = np.array(list(_unit_means(differences, unit).values()))
+        results.append(_paired(per_unit, method, baseline, unit, confidence))
+        everything = {item.input for item in observations if item.method == method} | set(own)
+        unmatched = len(everything) - len(pairs)
         if unmatched:
             results[-1].notes.append(
-                f"Units left out because one of the methods has no result: {unmatched}."
+                f"Runs left out because one of the methods has no result there: {unmatched}."
             )
-    for source, target in (("t_test_p", "t_test_p_holm"), ("wilcoxon_p", "wilcoxon_p_holm")):
-        available = [item for item in results if getattr(item, source) is not None]
-        if available:
-            adjusted = holm([getattr(item, source) for item in available])
-            for item, value in zip(available, adjusted, strict=True):
-                setattr(item, target, value)
+    correct([results])
     return results
+
+
+def correct(families: Sequence[Sequence[PairedComparison]]) -> None:
+    """Holm correction in place. Every item of ``families`` is one family of tests."""
+    for family in families:
+        for source, target in (("t_test_p", "t_test_p_holm"),
+                               ("wilcoxon_p", "wilcoxon_p_holm")):
+            available = [item for item in family if getattr(item, source) is not None]
+            if available:
+                adjusted = holm([getattr(item, source) for item in available])
+                for item, value in zip(available, adjusted, strict=True):
+                    setattr(item, target, value)
 
 
 def _paired(
@@ -150,8 +183,8 @@ def _paired(
     notes: list[str] = []
     if unit == "seed":
         notes.append(
-            "Only one recording is included. The test covers noise realisations on that "
-            "recording and does not generalise to other recordings or people."
+            "Only one independent recording is included. The test covers noise realisations on "
+            "that recording and does not generalise to other recordings or people."
         )
     result = PairedComparison(
         method, baseline, unit, int(d.size), summary.mean, summary.ci_low, summary.ci_high,

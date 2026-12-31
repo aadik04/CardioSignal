@@ -1,10 +1,13 @@
-import { Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Play, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { methodRole } from "../charts/theme";
+import { DesignLibrary } from "../components/DesignLibrary";
+import { DesignReview } from "../components/DesignReview";
 import { EvaluationEditor } from "../components/EvaluationEditor";
 import { ExperimentStatus, isActive } from "../components/ExperimentStatus";
 import { MethodList } from "../components/MethodEditor";
+import { MetricChoice } from "../components/MetricChoice";
 import { NoRecording } from "../components/NoRecording";
 import { describeNoise } from "../components/NoiseSummary";
 import { NumberField } from "../components/NumberField";
@@ -26,10 +29,17 @@ interface Draft {
   includeClean: boolean;
   /** Seeds as text, such as "1-5, 9". */
   seeds: string;
+  /** `null` computes every metric. */
+  metrics: string[] | null;
+  primaryMetric: string | null;
+  storeSignals: boolean;
+  /** Saved design that the form was loaded from. */
+  designId: string | null;
 }
-const EMPTY: Draft = { name: "", description: "", recordings: [], conditions: [], includeClean: false, seeds: "1-5" };
+const EMPTY: Draft = { name: "", description: "", recordings: [], conditions: [], includeClean: false, seeds: "1-5", metrics: null, primaryMetric: null, storeSignals: true, designId: null };
 const isDraft = (value: unknown): value is Draft =>
   typeof value === "object" && value !== null && Array.isArray((value as Draft).recordings) && Array.isArray((value as Draft).conditions) && typeof (value as Draft).seeds === "string";
+const NAME_MISSING = "Give the experiment a name.";
 const MAX_RUNS = 5000;
 const MAX_SEEDS = 500;
 
@@ -96,6 +106,15 @@ function RecordingRows({ draft, change }: { draft: Draft; change: (part: Partial
                 <Select label="Channel" value={String(item.channel)} options={info.channels.map((channel) => ({ value: String(channel.index), label: channel.name }))} onChange={(channel) => update(index, { channel: Number(channel) })} />
                 <NumberField label="Start" unit="s" value={item.start_s} minimum={0} maximum={item.end_s ?? info.duration_s} exclusiveMaximum onChange={(start_s) => start_s !== null && update(index, { start_s })} />
                 <NumberField label="End" unit="s" value={item.end_s ?? info.duration_s} minimum={item.start_s} exclusiveMinimum maximum={info.duration_s} onChange={(end_s) => end_s !== null && update(index, { end_s })} />
+                <div className="col-span-3">
+                  <TextField
+                    label="Independent source (optional)"
+                    value={item.source ?? ""}
+                    placeholder="Recognised automatically"
+                    onChange={(source) => update(index, { source: source.trim() === "" ? null : source.slice(0, 120) })}
+                    help={index === 0 ? "Person or original recording. Recordings with the same name count as one in the statistics. Do not enter real names." : undefined}
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -266,44 +285,65 @@ function ExperimentRow({ experiment, onReuse }: { experiment: Experiment; onReus
 }
 
 export function ExperimentCenter() {
-  const { recordings, methods, setMethods, evaluation, setEvaluation, experiments, refreshExperiments } = useWorkspace();
+  const { catalogue, recordings, methods, setMethods, evaluation, setEvaluation, experiments, refreshExperiments } = useWorkspace();
   const [stored, setDraft] = useStoredState<Draft>("draft", EMPTY, isDraft);
   const { busy, error, run } = useAction();
   const [submitted, setSubmitted] = useState<Experiment | null>(null);
-  const draft = stored;
+  // Drafts stored by earlier versions lack the newer fields.
+  const draft = { ...EMPTY, ...stored };
+  const designs = useRequest("designs", api.designs);
+  const saving = useAction();
+  const [saved, setSaved] = useState<string | null>(null);
   const seeds = parseSeeds(draft.seeds);
+  const metrics = catalogue?.metrics ?? [];
   const change = (part: Partial<Draft>) => {
     setSubmitted(null);
-    setDraft((previous) => ({ ...previous, ...part }));
+    setSaved(null);
+    setDraft((previous) => ({ ...EMPTY, ...previous, ...part }));
   };
 
   const runs = countRuns(draft, seeds?.length ?? 0, methods.length);
   const problems = [
-    draft.name.trim() === "" && "Give the experiment a name.",
+    draft.name.trim() === "" && NAME_MISSING,
     draft.recordings.length === 0 && "Add at least one recording.",
     draft.recordings.some((item) => !recordings.some((recording) => recording.id === item.recording_id)) && "Remove recordings that are no longer available.",
     !seeds && "Correct the list of seeds.",
     !validLabels(methods) && "Every method needs its own label.",
+    draft.metrics?.length === 0 && "Choose at least one metric.",
     runs > MAX_RUNS && `The design has ${runs.toLocaleString()} runs. The limit is ${MAX_RUNS.toLocaleString()}.`,
   ].filter((item): item is string => Boolean(item));
 
+  const config: ExperimentConfig = {
+    name: draft.name.trim(),
+    description: draft.description,
+    recordings: draft.recordings,
+    noise_conditions: draft.conditions,
+    include_clean_condition: draft.includeClean,
+    seeds: seeds ?? [],
+    methods,
+    evaluation: { ...evaluation, metrics: draft.metrics },
+    primary_metric: draft.primaryMetric,
+    store_signals: draft.storeSignals,
+  };
+  // A missing name does not keep the rest from being examined.
+  const complete = recordings.length > 0 && problems.every((item) => item === NAME_MISSING);
+  const examined = { ...config, name: config.name || "Unnamed", description: "" };
+  const review = useRequest(complete ? JSON.stringify(examined) : null, (abort) => api.reviewDesign(examined, abort), 400);
+
   const submit = () =>
     run(async () => {
-      if (!seeds) return;
-      const config: ExperimentConfig = {
-        name: draft.name.trim(),
-        description: draft.description,
-        recordings: draft.recordings,
-        noise_conditions: draft.conditions,
-        include_clean_condition: draft.includeClean,
-        seeds,
-        methods,
-        evaluation,
-      };
       setSubmitted(await api.submitExperiment(config));
       await refreshExperiments();
     });
-  const reuse = (config: ExperimentConfig) => {
+  const origin = designs.data?.find((item) => item.id === draft.designId) ?? null;
+  const save = (id: string | null) =>
+    saving.run(async () => {
+      const design = await api.saveDesign(config, id);
+      change({ designId: design.id });
+      setSaved(design.name);
+      designs.reload();
+    });
+  const reuse = (config: ExperimentConfig, designId: string | null = null) => {
     change({
       name: config.name,
       description: config.description,
@@ -311,15 +351,20 @@ export function ExperimentCenter() {
       conditions: config.noise_conditions,
       includeClean: config.include_clean_condition,
       seeds: formatSeeds(config.seeds),
+      metrics: config.evaluation.metrics,
+      primaryMetric: config.primary_metric ?? null,
+      storeSignals: config.store_signals ?? true,
+      designId,
     });
     setMethods(config.methods);
-    setEvaluation(config.evaluation);
+    // The choice of metrics belongs to the experiment. The laboratories keep showing all of them.
+    setEvaluation({ ...config.evaluation, metrics: null });
     window.scrollTo({ top: 0 });
   };
 
   return (
     <>
-      <PageHeader title="Experiment Center" lead="Run every method on every recording, noise condition and seed. Configuration, software versions and results are stored permanently and never overwritten." />
+      <PageHeader title="Experiment Center" lead="Run every method on every recording, noise condition and seed. The design, software versions, signals and results are stored permanently and never overwritten." />
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
         <div className="min-w-0 space-y-4">
           {recordings.length === 0 ? (
@@ -351,10 +396,40 @@ export function ExperimentCenter() {
               <Panel title="Methods" aside={<span>Shared with the Filtering Laboratory</span>}>
                 <MethodList methods={methods} onChange={setMethods} maximum={30} roles={methods.map((_, index) => methodRole(index))} />
               </Panel>
-              <Panel>
-                <Details summary="Evaluation conventions">
-                  <EvaluationEditor />
-                </Details>
+              <Panel title="Evaluation">
+                <div className="space-y-4">
+                  <div className="max-w-md">
+                    <Select
+                      label="Primary metric"
+                      value={draft.primaryMetric ?? ""}
+                      options={[{ value: "", label: "None" }, ...metrics.filter((item) => draft.metrics?.includes(item.id) ?? true).map((item) => ({ value: item.id, label: item.name }))]}
+                      onChange={(id) => change({ primaryMetric: id || null })}
+                      help="The one metric that answers your question. Fix it before you see results; with many metrics, some comparison looks favourable by chance."
+                    />
+                  </div>
+                  <Checkbox
+                    label="Compute every metric"
+                    checked={draft.metrics === null}
+                    onChange={(all) => change({ metrics: all ? null : metrics.map((item) => item.id) })}
+                    help="Metrics without the reference or annotations that they need stay empty, with the reason."
+                  />
+                  {draft.metrics !== null && (
+                    <MetricChoice
+                      metrics={metrics}
+                      chosen={draft.metrics}
+                      onChange={(chosen) => change({ metrics: chosen, primaryMetric: draft.primaryMetric !== null && chosen.includes(draft.primaryMetric) ? draft.primaryMetric : null })}
+                    />
+                  )}
+                  <Checkbox
+                    label="Store the signals of every run"
+                    checked={draft.storeSignals}
+                    onChange={(storeSignals) => change({ storeSignals })}
+                    help="Without them, signals are computed again from the configuration when you open or export them."
+                  />
+                  <Details summary="Evaluation conventions">
+                    <EvaluationEditor />
+                  </Details>
+                </div>
               </Panel>
               <Panel>
                 <div className="space-y-3">
@@ -372,7 +447,9 @@ export function ExperimentCenter() {
                       ))}
                     </ul>
                   )}
-                  <ErrorNotice error={error} />
+                  <DesignReview review={review} />
+                  <ErrorNotice error={error ?? saving.error} />
+                  {saved && <Notice>The design {saved} was saved.</Notice>}
                   {submitted && (
                     <Notice>
                       {submitted.name} was submitted as <span className="num">{submitted.id}</span>.{" "}
@@ -381,28 +458,43 @@ export function ExperimentCenter() {
                       </Link>
                     </Notice>
                   )}
-                  <Button variant="primary" busy={busy} disabled={problems.length > 0} onClick={() => void submit()}>
-                    <Play size={14} aria-hidden />
-                    Run experiment
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="primary" busy={busy} disabled={problems.length > 0} onClick={() => void submit()}>
+                      <Play size={14} aria-hidden />
+                      Run experiment
+                    </Button>
+                    {origin && (
+                      <Button busy={saving.busy} disabled={problems.length > 0} title={`Replace the saved design ${origin.name}`} onClick={() => void save(origin.id)}>
+                        <Save size={14} aria-hidden />
+                        Save changes
+                      </Button>
+                    )}
+                    <Button busy={saving.busy} disabled={problems.length > 0} onClick={() => void save(null)}>
+                      {!origin && <Save size={14} aria-hidden />}
+                      {origin ? "Save as new design" : "Save design"}
+                    </Button>
+                  </div>
                 </div>
               </Panel>
             </>
           )}
         </div>
-        <Panel title="Experiments" flush aside={experiments.length > 0 && <span>{experiments.length} stored</span>}>
-          {experiments.length === 0 ? (
-            <div className="px-4">
-              <Empty title="No experiments yet">Finished experiments stay here with everything needed to repeat them.</Empty>
-            </div>
-          ) : (
-            <ul className="divide-y divide-line">
-              {experiments.map((experiment) => (
-                <ExperimentRow key={experiment.id} experiment={experiment} onReuse={reuse} />
-              ))}
-            </ul>
-          )}
-        </Panel>
+        <div className="min-w-0 space-y-4">
+          <DesignLibrary designs={designs} active={draft.designId} onLoad={reuse} />
+          <Panel title="Experiments" flush aside={experiments.length > 0 && <span>{experiments.length} stored</span>}>
+            {experiments.length === 0 ? (
+              <div className="px-4">
+                <Empty title="No experiments yet">Finished experiments stay here with everything needed to repeat them.</Empty>
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {experiments.map((experiment) => (
+                  <ExperimentRow key={experiment.id} experiment={experiment} onReuse={reuse} />
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
       </div>
     </>
   );

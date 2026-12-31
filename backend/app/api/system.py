@@ -10,7 +10,7 @@ from research_engine import __version__
 from research_engine.components import PLUGINS
 from research_engine.core import ALGORITHMS
 from research_engine.data import DATASETS, SYNTHETIC_PARAMETERS
-from research_engine.evaluation import METRICS, REFERENCE_EXPLANATIONS
+from research_engine.evaluation import EVIDENCE_CATEGORIES, METRICS, REFERENCE_EXPLANATIONS
 from research_engine.experiments import environment
 from research_engine.noise_models import NOISE_MODELS
 from research_engine.quality_assessment import FEATURES
@@ -39,6 +39,7 @@ def catalogue() -> dict[str, Any]:
         "quality_features": [spec.to_dict() for spec in FEATURES.values()],
         "synthetic_parameters": [spec.to_dict() for spec in SYNTHETIC_PARAMETERS],
         "reference_kinds": REFERENCE_EXPLANATIONS,
+        "evidence_categories": EVIDENCE_CATEGORIES,
         "datasets": list(DATASETS),
     }
 

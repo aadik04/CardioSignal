@@ -6,7 +6,7 @@ import { catalogue, fakeBackend } from "../test/backend";
 import type { MetricInfo } from "../types/api";
 import { MetricTable } from "./MetricTable";
 
-const metric = (id: string, unit: string): MetricInfo => ({ id, name: id, unit, better: "lower", requires: "reference", formula: "x", meaning: `Meaning of ${id}`, caution: `Caution for ${id}` });
+const metric = (id: string, unit: string): MetricInfo => ({ id, name: id, unit, better: "lower", requires: "reference", formula: "x", meaning: `Meaning of ${id}`, caution: `Caution for ${id}`, meaningful_zero: true });
 
 it("shows exact values, reasons for missing ones, and no winner", async () => {
   fakeBackend({ "GET /catalogue": { ...catalogue, metrics: [metric("rmse", "signal"), metric("timing", "ms"), metric("unused", "")] } });

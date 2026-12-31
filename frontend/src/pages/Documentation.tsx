@@ -57,7 +57,7 @@ function Reference() {
           catalogue.metrics.map((item) => (
             <Item key={item.id} name={item.name} tags={<Tag>{DIRECTION[item.better]}</Tag>}>
               <MetricExplanation metric={item} />
-              <p className="mt-2 text-[13px] text-ink-2">Requires {{ reference: "a clean reference", beats: "beat annotations", "reference+beats": "a clean reference and beat annotations" }[item.requires]}.</p>
+              <p className="mt-2 text-[13px] text-ink-2">Requires {{ reference: "a clean reference", beats: "beat annotations", "reference+beats": "a clean reference and beat annotations", nothing: "nothing" }[item.requires]}.</p>
             </Item>
           ))}
         {section === "quality" &&

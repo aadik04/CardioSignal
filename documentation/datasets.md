@@ -82,6 +82,10 @@ The files have properties that the project pages do not mention:
 
 NSTDB record `118e06` can be compared with MITDB record `118`. Both recordings must have the same sampling frequency and units, and sample *n* of one must belong to sample *n* of the other. CardioSignal cannot know whether two files belong together. That is your declaration, and it is stored as such. The interface compares the two in blocks of one second and shows the share that is equal apart from a constant level. In the first 5 minutes this must be 100 %, and in a whole NSTDB record about 56 %. If it is not, the pairing or the scaling is wrong, and the results are meaningless.
 
+### Independent recordings
+
+The twelve ECG records of NSTDB were made from **two** recordings, 118 and 119. In statistics they count as two, together with their originals. MITDB 201 and 202 come from one person and count as one. This works for records imported from a dataset folder or uploaded with the database named. Otherwise the *Experiment Center* warns.
+
 ## Other sources
 
 Any single-segment WFDB record and any CSV file with uniform sampling can be imported. [Signals and file formats](signal_representation.md) describes what is read, checked and refused. Not supported: multi-segment records (such as those of MIMIC waveforms), records with several sampling frequencies, EDF and DICOM.

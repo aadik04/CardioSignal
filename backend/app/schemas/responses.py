@@ -1,4 +1,4 @@
-"""Response bodies of recordings and signal analysis.
+"""Response bodies of recordings, signal analysis and experiment summaries.
 
 FastAPI validates every answer against these models and publishes them in the API reference. Fields
 that the models do not know are an error, so an answer cannot drift from its description unnoticed.
@@ -313,3 +313,150 @@ class NoResponseOut(Answer):
     label: str
     available: Literal[False]
     reason: str
+
+
+# Designs and summaries of experiments
+
+
+class RemarkOut(Answer):
+    kind: Literal["problem", "caution", "note"]
+    text: str
+
+
+class ReviewOut(Answer):
+    """What is known about a design before it runs."""
+
+    runs: int
+    stored_bytes: int
+    #: Independent recordings, the sample size of the statistics.
+    sources: int
+    remarks: list[RemarkOut]
+
+
+class SavedDesignOut(Answer):
+    id: str
+    name: str
+    created_at: str
+    updated_at: str
+    config: dict[str, Any]
+
+
+class MetricOut(Answer):
+    id: str
+    name: str
+    unit: str
+    better: Literal["higher", "lower", "zero"]
+    requires: Literal["reference", "beats", "reference+beats", "nothing"]
+    formula: str
+    meaning: str
+    caution: str
+    meaningful_zero: bool
+
+
+class ConditionInfoOut(Answer):
+    label: str
+    types: list[str]
+    target_snr_db: float | None
+    snr_definition: Literal["power", "qrs_amplitude"] | None
+    series: str | None
+
+
+class ConditionChoiceOut(ConditionInfoOut):
+    category: str
+    window_snr_db: tuple[float, float] | None
+
+
+class RecordingChoiceOut(Answer):
+    id: str
+    name: str
+    dataset: str | None
+    source: str
+    contained_noise: str | None
+
+
+class CategoryOut(Answer):
+    number: int
+    name: str
+    explanation: str
+
+
+class OverviewOut(Answer):
+    metrics: list[MetricOut]
+    conditions: list[ConditionChoiceOut]
+    recordings: list[RecordingChoiceOut]
+    categories: dict[str, CategoryOut]
+    default_baseline: str
+    primary_metric: str | None
+    signals_stored: bool
+
+
+class SummaryStatisticsOut(Answer):
+    n: int
+    mean: float
+    sd: float | None
+    ci_low: float | None
+    ci_high: float | None
+    median: float
+    q1: float
+    q3: float
+    minimum: float
+    maximum: float
+
+
+class UnitValueOut(Answer):
+    unit: str
+    value: float
+
+
+class MethodSummaryOut(Answer):
+    method: str
+    runs: int
+    failed: int
+    without_value: int
+    reasons: list[str]
+    summary: SummaryStatisticsOut | None
+    values: list[UnitValueOut]
+    processing_class: ProcessingClass | None
+    uses_privileged_reference: bool
+
+
+class ComparisonOut(Answer):
+    method: str
+    baseline: str
+    unit: str
+    n: int
+    mean_difference: float
+    ci_low: float | None
+    ci_high: float | None
+    effect_size_dz: float | None
+    shapiro_p: float | None
+    t_test_p: float | None
+    wilcoxon_p: float | None
+    t_test_p_holm: float | None
+    wilcoxon_p_holm: float | None
+    notes: list[str]
+
+
+class ConditionSummaryOut(Answer):
+    noise_label: str
+    condition: ConditionInfoOut
+    category: str
+    unit: Literal["recording", "seed"] | None
+    signal_unit: str | None
+    methods: list[MethodSummaryOut]
+    input: SummaryStatisticsOut | None
+    detector: SummaryStatisticsOut | None
+    comparisons: list[ComparisonOut]
+    unavailable: str | None
+    window_snr_db: tuple[float, float] | None
+
+
+class SummaryOut(Answer):
+    """Statistics of one metric per noise condition and category of evidence."""
+
+    metric: MetricOut
+    baseline: str | None
+    confidence: float
+    correction: Literal["condition", "all"]
+    conditions: list[ConditionSummaryOut]
+    notes: list[str]

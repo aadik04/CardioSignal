@@ -89,3 +89,21 @@ def test_holm_worked_example():
 def test_unknown_baseline():
     with pytest.raises(InvalidParameterError):
         compare_to_baseline(observations({"a": [1, 2]}), "b")
+
+
+def test_quartiles_by_hand():
+    """Linear interpolation: the quartiles of 1, 2, 3, 4 lie at 1.75, 2.5 and 3.25."""
+    summary = summarise([4, 1, 3, 2])
+    assert (summary.q1, summary.median, summary.q3) == (1.75, 2.5, 3.25)
+    single = summarise([5])
+    assert (single.q1, single.median, single.q3) == (5, 5, 5)
+
+
+def test_pairs_consist_of_identical_inputs():
+    """Segments of one recording are averaged, and a segment without partner is left out."""
+    data = [Observation("r1", 1, "base", 1.0, "s1"), Observation("r1", 1, "base", 50.0, "s2"),
+            Observation("r1", 1, "new", 3.0, "s1"),
+            Observation("r2", 1, "base", 1.0, "s1"), Observation("r2", 1, "new", 5.0, "s1")]
+    [comparison] = compare_to_baseline(data, "base")
+    assert comparison.n == 2
+    assert comparison.mean_difference == 3.0  # 2 and 4

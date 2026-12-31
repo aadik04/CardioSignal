@@ -79,9 +79,14 @@ it("warns that results on synthetic signals do not describe recorded ECGs", asyn
     "GET /recordings": [recording("a")],
     "GET /experiments": [experiment("exp_1")],
     "GET /experiments/exp_1/runs": [],
+    "GET /experiments/exp_1/overview": {
+      metrics: [], conditions: [], recordings: [], default_baseline: "", primary_metric: null, signals_stored: false,
+      categories: { synthetic: { number: 1, name: "Synthetic signal with a known clean reference", explanation: "Results describe a mathematical model, not recorded ECGs." } },
+    },
   });
   renderApp("/results/exp_1");
-  expect(await screen.findByText(/All signals in this experiment are synthetic/)).toBeInTheDocument();
+  expect(await screen.findByText("Synthetic signal with a known clean reference.")).toBeInTheDocument();
+  expect(screen.getByText(/not recorded ECGs/)).toBeInTheDocument();
 });
 
 it("adds no noise to a recording that is paired with its clean original", async () => {

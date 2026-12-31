@@ -184,6 +184,7 @@ def test_finished_experiments_have_their_files(client, recording, run, settings)
     for index in range(10):
         done = run(recording["id"], name=f"race {index}", seeds=[index])
         folder = settings.results / done["id"]
-        assert {path.name for path in folder.iterdir()} == {"results.json", "results.csv"}
+        assert {path.name for path in folder.iterdir()} == {
+                "design.json", "results.json", "results.csv", "signals"}
         stored = json.loads((folder / "results.json").read_text())["experiment"]
         assert (stored["status"], stored["finished_at"]) == ("completed", done["finished_at"])

@@ -256,6 +256,7 @@ Each design in `experiments/configurations/` uses the same recordings, noise and
 | `filter_fir_iir.json` | Families with matched −3 dB edges |
 | `filter_causal_zero_phase.json` | The same designs in both modes |
 | `mitdb_noise_types.json` | One noise type at a time on measured recordings (needs MITDB) |
+| `example_synthetic.json`, `example_mitdb.json` | One design on model signals and on measured recordings, see [Example experiment](example_experiment.md) |
 
 As a check of the distortion alone, this is what some methods do to the **noise-free synthetic ECG** at 360 Hz (mean of five recordings, version 0.4.0):
 

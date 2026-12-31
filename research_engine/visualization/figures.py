@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
@@ -18,7 +19,7 @@ FigureFormat = Literal["pdf", "svg", "png"]
 MEDIA_TYPES: dict[str, str] = {
     "pdf": "application/pdf", "svg": "image/svg+xml", "png": "image/png",
 }
-_INK, _MUTED, _GRID = "#191919", "#666666", "#dddddd"
+INK, MUTED, GRID = "#191919", "#666666", "#dddddd"
 
 
 @dataclass(frozen=True)
@@ -28,18 +29,43 @@ class Trace:
     colour: str
 
 
+def new_figure(width: float, height: float) -> Figure:
+    """Figure without ``pyplot``, which keeps global state and is not thread-safe."""
+    figure = Figure(figsize=(width, height), layout="constrained")
+    FigureCanvasAgg(figure)
+    return figure
+
+
+def style(axis: Axes) -> None:
+    axis.tick_params(labelsize=7, colors=MUTED)
+    axis.grid(True, color=GRID, linewidth=0.4)
+    axis.set_axisbelow(True)
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(MUTED)
+
+
+def render(figure: Figure, caption: str, file_format: FigureFormat) -> bytes:
+    if caption:
+        figure.supxlabel(caption, fontsize=6, color=MUTED, wrap=True)
+    buffer = io.BytesIO()
+    # Fixed metadata keeps repeated exports of the same data identical.
+    metadata = {"pdf": {"CreationDate": None}, "svg": {"Date": None}}.get(file_format)
+    figure.savefig(buffer, format=file_format, dpi=300, metadata=metadata)
+    return buffer.getvalue()
+
+
 def waveform_figure(
     traces: Sequence[Trace], fs: float, unit: str, *, start_s: float = 0.0, caption: str = "",
     file_format: FigureFormat = "pdf",
 ) -> bytes:
     """One panel per trace on a shared scale, followed by the Welch spectra of all traces.
 
-    Panels share limits so amplitudes can be compared by eye. The object-oriented Matplotlib
-    interface is used because ``pyplot`` keeps global state and is not thread-safe.
+    Panels share limits so amplitudes can be compared by eye.
     """
     n = len(traces)
-    figure = Figure(figsize=(7.0, 1.35 * n + 2.6), layout="constrained")
-    FigureCanvasAgg(figure)
+    figure = new_figure(7.0, 1.35 * n + 2.6)
     axes = figure.subplots(n + 1, 1, height_ratios=[1.0] * n + [1.7])
     label = "" if unit == "unknown" else f" ({unit})"
     low = min(float(np.min(trace.values)) for trace in traces)
@@ -50,7 +76,7 @@ def waveform_figure(
         axis.plot(t, trace.values, color=trace.colour, linewidth=0.7)
         axis.set_xlim(t[0], t[-1])
         axis.set_ylim(low - pad, high + pad)
-        axis.set_title(trace.label, loc="left", fontsize=8, color=_INK)
+        axis.set_title(trace.label, loc="left", fontsize=8, color=INK)
         if index < n - 1:
             axis.set_xticklabels([])
         else:
@@ -74,17 +100,5 @@ def waveform_figure(
     )
     spectrum_axis.legend(fontsize=7, frameon=False)
     for axis in axes:
-        axis.tick_params(labelsize=7, colors=_MUTED)
-        axis.grid(True, color=_GRID, linewidth=0.4)
-        axis.set_axisbelow(True)
-        for side in ("top", "right"):
-            axis.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            axis.spines[side].set_color(_MUTED)
-    if caption:
-        figure.supxlabel(caption, fontsize=6, color=_MUTED, wrap=True)
-    buffer = io.BytesIO()
-    # Fixed metadata keeps repeated exports of the same data identical.
-    metadata = {"pdf": {"CreationDate": None}, "svg": {"Date": None}}.get(file_format)
-    figure.savefig(buffer, format=file_format, dpi=300, metadata=metadata)
-    return buffer.getvalue()
+        style(axis)
+    return render(figure, caption, file_format)

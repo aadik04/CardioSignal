@@ -9,8 +9,8 @@ from ..errors import NotFoundError
 #: Reading order. Files that are not listed follow alphabetically.
 _ORDER = ("getting_started", "architecture", "signal_representation", "mathematical_foundations",
           "noise_models", "algorithms", "adaptive_algorithms", "signal_quality",
-          "evaluation_metrics", "evaluation_protocol", "datasets", "reproducibility",
-          "research_roadmap")
+          "evaluation_metrics", "evaluation_protocol", "example_experiment", "datasets",
+          "reproducibility", "research_roadmap")
 
 
 def _title(path: Path) -> str:

@@ -23,7 +23,7 @@ A quality-aware adaptive algorithm is **not** built in. It would be the contribu
 
 ## Suggested stages
 
-**1. Understand the baselines.** Run the example designs of [Fixed and wavelet filters](algorithms.md#example-designs), first without noise. What does each filter do to a clean ECG? Then explain with the theory which method fails at which noise, and why.
+**1. Understand the baselines.** Begin with the [example experiment](example_experiment.md). Then run the example designs of [Fixed and wavelet filters](algorithms.md#example-designs), first without noise. What does each filter do to a clean ECG? Then explain with the theory which method fails at which noise, and why.
 
 **2. Validate the platform on real data.** Import and pairing of NSTDB and MITDB are checked, and the stated SNRs are reproduced (see [Datasets](datasets.md)). What remains is to reproduce at least one result from the literature. Until then the software is tested, but not validated for this purpose.
 
@@ -64,4 +64,4 @@ A trained model can be a plugin like any other algorithm, with the digest of its
 - Delineation of waves in single beats, and with it clinical intervals. So far only the average beat is measured
 - A second beat detector, to separate effects of detector and denoiser
 - Mixed-effects models for designs with several factors
-- Correction for multiple comparisons across conditions and metrics
+- Correction for multiple comparisons across metrics. Methods and conditions are covered

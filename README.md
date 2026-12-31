@@ -50,10 +50,10 @@ After editing Python files, restart the backend. After editing the interface, ru
 1. *Signal Explorer*, *Add recording*: generate a synthetic ECG or import your own file.
 2. *Noise Laboratory*: define noise and its SNR.
 3. *Filtering Laboratory*: compare up to six methods, inspect their frequency response and save a filtered copy.
-4. *Experiment Center*: run them on several recordings, noise levels and seeds.
-5. *Results and Comparisons*: statistics, signals, figures and exports.
+4. *Experiment Center*: run them on several recordings, noise levels and seeds. Save, load, copy and repeat designs.
+5. *Results and Comparisons*: tables, charts, statistics, signals and exports, with filters.
 
-[Getting started](documentation/getting_started.md) explains these steps in detail.
+[Getting started](documentation/getting_started.md) explains these steps in detail. [Example experiment](documentation/example_experiment.md) shows one complete experiment with its actual output.
 
 ### Importing data
 
@@ -70,6 +70,8 @@ Nothing is downloaded automatically. [Datasets](documentation/datasets.md) descr
 
 | Example design | Data |
 |---|---|
+| `example_synthetic.json` | Synthetic, works immediately. The documented example |
+| `example_mitdb.json` | The same design on ten recordings. Needs MITDB |
 | `synthetic_mixed_noise.json` | Synthetic, works immediately |
 | `adaptive_mains_cancellation.json` | Synthetic, works immediately |
 | `filter_baseline_wander.json`, `filter_powerline.json`, `filter_muscle_noise.json` | Synthetic. Suitable filters for one kind of noise |
@@ -123,6 +125,7 @@ The engine is independent of the interface and can be used from scripts and note
 | Signal quality | [signal_quality.md](documentation/signal_quality.md) |
 | Metrics and statistics | [evaluation_metrics.md](documentation/evaluation_metrics.md) |
 | Designing a study | [evaluation_protocol.md](documentation/evaluation_protocol.md) |
+| Example experiment with output | [example_experiment.md](documentation/example_experiment.md) |
 | Datasets | [datasets.md](documentation/datasets.md) |
 | Reproducibility | [reproducibility.md](documentation/reproducibility.md) |
 | Next research steps | [research_roadmap.md](documentation/research_roadmap.md) |
@@ -139,9 +142,12 @@ The engine is independent of the interface and can be used from scripts and note
 | Filtered recordings stored with their history | Implemented |
 | Origin of the error by noise type, for linear methods | Implemented |
 | LMS, NLMS, RLS with four kinds of reference | Implemented |
-| 28 metrics including the shape of the average beat, paired statistics | Implemented |
+| 28 metrics including the shape of the average beat, processing time | Implemented |
+| Statistics by independent source, paired comparisons, three categories of evidence | Implemented |
 | Signal-quality indicators, user-defined rules, screening | Implemented |
-| Experiments, repetition, verification, export | Implemented |
+| Designs that can be saved, reviewed and exchanged | Implemented |
+| Experiments, stored signals, repetition, verification, export as a package | Implemented |
+| Tables, bar charts, box plots, courses over SNR, comparison by noise type, filters | Implemented |
 | Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
 | Reproduction of a published result | **Not done.** It is stage 2 of the roadmap |
 | Quality-aware adaptive algorithm | **Not included.** It is the subject of the research |
@@ -151,11 +157,14 @@ The engine is independent of the interface and can be used from scripts and note
 
 - The synthetic ECG has the same shape in every beat and no arrhythmias. Results on it are checks of a method, not evidence about patients.
 - On real recordings with added noise, the noise already present counts as signal.
-- Beat metrics judge denoiser and beat detector together. Only one detector is available.
+- Beat metrics judge denoiser and beat detector together. The detector's errors on the clean reference are shown for comparison. Only one detector is available.
 - Wave shapes are measured on the average beat only. Waves are not delineated, so there are no clinical intervals.
 - For wavelet and adaptive methods, the remaining error cannot be split by noise type. Test each type alone.
 - Multi-segment WFDB records, records with several sampling frequencies, EDF and DICOM cannot be imported.
-- Experiments run one at a time in one process. A design is limited to 5000 runs.
+- Experiments run one at a time in one process. A design is limited to 5000 runs and 2 GB of stored signals.
+- Stored signals need space: about 150 MB for 1000 runs of 30 s. They can be switched off.
+- The program recognises related recordings only for MIT-BIH, NSTDB, its own copies and identical data. State others yourself.
+- The Holm correction does not cover several metrics.
 - Bit-identical repetition can be expected on the same computer with the same versions, not across processors.
 - The program has no login and is meant for one user on one computer. Do not expose its port to a network.
 

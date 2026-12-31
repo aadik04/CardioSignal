@@ -19,7 +19,10 @@ from research_engine.data import generate_ecg, is_safe_name, list_records, load_
 from research_engine.evaluation import EvaluationConfig
 from research_engine.experiments import (
     MethodConfig,
+    RecordingFacts,
     RecordingSelection,
+    contained_noise,
+    independent_source,
     noisy_recording,
     processed_recording,
 )
@@ -163,6 +166,32 @@ class RecordingService:
         if description is None:
             raise NotFoundError(f"Recording {recording_id} does not exist.")
         return description
+
+    def with_digest(self, digest: str) -> list[dict[str, Any]]:
+        """Recordings whose samples and sampling frequency have this digest."""
+        return self._store.recordings_with_digest(digest)
+
+    def facts(self, recording_id: str) -> RecordingFacts:
+        """What planning and summarising an experiment needs, without loading the samples."""
+        about = self.describe(recording_id)
+
+        def find(identifier: str) -> tuple[str, str | None, str, dict[str, Any]] | None:
+            other = self._store.recording(identifier)
+            return None if other is None else (other["name"], other["dataset"], other["digest"],
+                                               other["metadata"])
+
+        name, dataset, metadata = about["name"], about["dataset"], about["metadata"]
+        annotations = about["annotations"]
+        return RecordingFacts(
+            id=recording_id, name=name, fs=about["fs"], n_samples=about["n_samples"],
+            origin=about["origin"], dataset=dataset,
+            has_ground_truth=about.get("has_ground_truth", False),
+            is_processed=about.get("is_processed", False),
+            has_beats=annotations is not None and annotations["beats"] > 0,
+            units=tuple(channel["unit"] for channel in about["channels"]),
+            source=independent_source(name, dataset, about["digest"], metadata, find),
+            noise=contained_noise(name, dataset, metadata),
+        )
 
     def get(self, recording_id: str) -> Recording:
         """Load a recording and verify that its stored data are unchanged."""

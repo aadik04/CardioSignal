@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.app.services.designs import resolve_names
 from backend.app.settings import Settings
 from research_engine.core import InvalidParameterError
 from research_engine.experiments import ExperimentConfig
@@ -26,7 +27,7 @@ DESIGN = {"name": "script", "recordings": [{"recording_id": "a"}],
 def test_examples_are_valid_designs(path):
     document = json.loads(path.read_text(encoding="utf-8"))
     names = {name: f"rec_{index}" for index, name in enumerate(document["recordings"])}
-    config = ExperimentConfig.model_validate(script.resolve_names(document["experiment"], names))
+    config = ExperimentConfig.model_validate(resolve_names(document["experiment"], names))
     assert config.run_count() > 0
     assert all(item.recording_id.startswith("rec_") for item in config.recordings)
 
@@ -60,4 +61,4 @@ def test_script_explains_bad_sources(settings, tmp_path, source, message):
 
 def test_script_rejects_unlisted_names():
     with pytest.raises(InvalidParameterError, match="not listed"):
-        script.resolve_names(DESIGN, {"b": "rec_1"})
+        resolve_names(DESIGN, {"b": "rec_1"})

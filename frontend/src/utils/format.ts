@@ -20,6 +20,12 @@ export function milliseconds(value: number | null): string {
   return value === null ? "–" : `${number(value * 1000, 3)} ms`;
 }
 
+/** Size on disk in decimal units, as file managers show it. */
+export function fileSize(bytes: number): string {
+  if (bytes < 1e6) return `${Math.ceil(bytes / 1e3)} kB`;
+  return bytes < 1e9 ? `${number(bytes / 1e6, 3)} MB` : `${number(bytes / 1e9, 3)} GB`;
+}
+
 /** Conventional p-value notation. */
 export function pValue(value: number | null): string {
   if (value === null) return "–";

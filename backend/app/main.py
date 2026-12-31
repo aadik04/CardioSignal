@@ -24,10 +24,11 @@ from starlette.types import Scope
 from research_engine import __version__
 from research_engine.core import EngineError
 
-from .api import analysis, experiments, recordings, system
+from .api import analysis, designs, experiments, recordings, system
 from .api.dependencies import Services
 from .database.store import Store
 from .errors import ConflictError, NotFoundError
+from .services.designs import DesignService
 from .services.experiments import ExperimentService
 from .services.project import ProjectService
 from .services.recordings import RecordingService
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         recording_service = RecordingService(settings, store)
         experiment_service = ExperimentService(settings, store, recording_service)
         app.state.services = Services(settings, store, recording_service, experiment_service,
+                                      DesignService(store, recording_service),
                                       ProjectService(store))
         experiment_service.start()
         try:
@@ -121,7 +123,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
         return _problem(422, "invalid_request", _validation_message(error))
 
-    for router in (system.router, recordings.router, analysis.router, experiments.router):
+    for router in (system.router, recordings.router, analysis.router, designs.router,
+                   experiments.router):
         app.include_router(router, prefix="/api")
     if (settings.interface / "index.html").is_file():
         app.mount("/", Interface(directory=settings.interface, html=True), name="interface")
