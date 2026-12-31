@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAction } from "../hooks/useRequest";
 import { useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
@@ -51,15 +51,30 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (error || notice) messages.current?.scrollIntoView?.({ block: "nearest" });
   }, [error, notice, warnings]);
 
+  const reset = useCallback(() => {
+    setNotice(null);
+    setWarnings([]);
+    clear();
+  }, [clear]);
+  // Messages belong to the visit in which they appeared.
+  useEffect(() => {
+    if (open) reset();
+  }, [open, reset]);
+
   const finish = async (recordings: Recording[], close: boolean) => {
     await refreshRecordings();
     const first = recordings[0];
     if (first) selectRecording(first);
+    const known = recordings.filter((item) => item.already_existed).length;
     const remarks = recordings.flatMap((item) => item.warnings.map((text) => (recordings.length > 1 ? `${item.name}: ${text}` : text)));
     setWarnings(remarks);
-    if (close && remarks.length === 0 && !recordings.some((item) => item.already_existed)) onClose();
-    else if (remarks.length > 0 && !first?.already_existed) setNotice(recordings.length > 1 ? `${recordings.length} recordings were added. Please check:` : `${first?.name} was added. Please check:`);
-    else if (first?.already_existed) setNotice(`${first.name} was imported before. The existing recording is now active.`);
+    if (close && remarks.length === 0 && known === 0) onClose();
+    else if (recordings.length > 1) {
+      const added = recordings.length - known;
+      const parts = [added > 0 && `${added} ${added === 1 ? "recording was" : "recordings were"} added.`, known > 0 && `${known} ${known === 1 ? "was" : "were"} imported before and ${known === 1 ? "is" : "are"} kept as ${known === 1 ? "it is" : "they are"}.`, remarks.length > 0 && "Please check:"];
+      setNotice(parts.filter(Boolean).join(" "));
+    } else if (known > 0) setNotice(`${first?.name} was imported before. The existing recording is now active.`);
+    else if (remarks.length > 0) setNotice(`${first?.name} was added. Please check:`);
   };
   const submit = (action: () => Promise<Recording | Recording[]>, close = true) => {
     setNotice(null);
@@ -85,9 +100,10 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
           ]}
           onChange={(next) => {
             setSource(next);
-            setNotice(null);
-            setWarnings([]);
-            clear();
+            // The file inputs of the other tab start empty, so nothing may stay chosen.
+            setCsv(null);
+            setFiles([]);
+            reset();
           }}
         />
 

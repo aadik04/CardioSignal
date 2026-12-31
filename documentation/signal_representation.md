@@ -59,6 +59,10 @@ One column per channel, separated by commas, semicolons or tabs, with an optiona
 | Empty cell, `NaN`, `NA` or `-` | Missing sample |
 | Text or an infinite value among the samples | The file is refused, with the row |
 | Unit in the header that contradicts the one you enter | The file is refused |
+| Empty line between the samples, without a time column | The file is refused, with the line. It may stand for a missing sample. |
+| Quotation mark that is not closed on its line | The file is refused |
+| Two columns of whole numbers without a header | Accepted with a remark, because `0,123` with a decimal comma looks the same |
+| Column that rises in equal steps, such as a sample number | Accepted with a remark |
 | Lines that begin with `#` | Kept as comments in the metadata |
 
 Two comments have a meaning. `# origin: synthetic` marks simulated data. `# layout: noisy, clean, noise` says that the columns hold all noisy channels, then the clean ones, then the noise. Exports of noisy recordings carry it, and the import checks that the parts add up exactly.

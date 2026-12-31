@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Instructions for working in the CardioSignal repository. They describe version **0.7.0** (Phases 1 to 6 complete). If this file and the code disagree, the code is right: say so and correct this file.
+Instructions for working in the CardioSignal repository. They describe version **0.7.1** (Phases 1 to 6 complete). If this file and the code disagree, the code is right: say so and correct this file.
 
 ## 1. Purpose
 
@@ -221,6 +221,7 @@ Noise models differ: subclass `NoiseModel` from `noise_models/models.py`, declar
 
 ### Changes that affect stored experiments
 
+- The example designs give the same bits in versions 0.7.0 and 0.7.1. Compare them again after a change to the engine.
 - Raise the `version` of an algorithm or noise model whenever its numbers change, and record it in [reproducibility.md](documentation/reproducibility.md).
 - **Changing a default changes numbers too.** Stored experiments are safe since 0.5.0, but design files such as those in `experiments/configurations/` hold only the parameters that were given.
 - The digest of a design must not change for existing content. Leave new fields out of it while they are unset, as `ExperimentConfig.digest` does.

@@ -30,13 +30,13 @@ Stored runs and configurations cannot be changed or deleted through the program;
 
 A design is the plan of an experiment. In the *Experiment Center* you can save it, load it, copy it, change it and write it to a file. *Use as new design* fills the form from a finished experiment. Changing a design never affects experiments that were made with it.
 
-A design file names its recordings by content. In another project, synthetic recordings are generated again and checked against their digest. Measured recordings must be imported there first, because the file holds no samples.
+A design file names its recordings by content. In another project, synthetic recordings are generated again and checked against their digest. Measured recordings must be imported there first, because the file holds no samples. If a project holds the same samples more than once, for example with a corrected unit, the file also states units and number of beats to tell them apart.
 
 Before an experiment starts, the *Experiment Center* reviews the design. A *problem* means that runs or the primary metric will fail. A *caution* limits what the results can show, for example too few independent recordings.
 
 ## Repeating an experiment
 
-*Repeat* in the *Experiment Center* runs the same configuration as a new experiment that refers to the original. *Results and Comparisons* then shows how many runs are bit-identical, the largest relative difference and any changes of the environment.
+*Repeat* in the *Experiment Center* runs the same configuration as a new experiment that refers to the original. The list of experiments then shows how many runs are bit-identical, the largest relative difference and any changes of the environment.
 
 | Outcome | Interpretation |
 |---|---|
@@ -82,6 +82,7 @@ A saved noisy recording stores its seed and configuration. To check one, save th
 |---|---|---|
 | 0.2.0 | SNR by QRS amplitude uses normal beats only | Not possible |
 | 0.3.0 | Electrode-motion events vary in duration (model 1.1.0) | Set *Duration spread* to 0: identical bit for bit |
+| 0.7.1 | Wavelet denoising with *hard* shrinkage and the rule *SURE* or *BayesShrink* sets a coefficient that equals the threshold to zero, as its formula says (algorithm 1.0.1). Before, one coefficient per level could stay, even where BayesShrink removes the whole level. | Not possible |
 | 0.3.0 | Synthetic ECG includes the T wave of the beat before the recording (generator 1.1.0). It affects the first 0.2 s, by up to 0.28 mV at 180 beats per minute and below 0.0001 mV at 70. | Not possible. Stored recordings keep their samples. |
 
 Version 0.4.0 changed **no** existing number. The output of 148 configurations of all methods and all earlier metrics were compared with version 0.3.0 and are bit-identical. New are:
@@ -114,6 +115,16 @@ Version 0.7.0 changed **no** number of a completed run. Experiments made with ve
 | Beat metrics at 40 Hz sampling or less are unavailable, with the reason | Internal error |
 | An adaptive filter whose estimate exceeds the input more than 10 times gives a warning | No warning below a factor of a million |
 | Kurtosis and skewness of a window that varies only by rounding are unavailable | A meaningless number |
+
+Version 0.7.1 corrected defects that a second, longer search found. Apart from the wavelet setting in the table above, it changed **no** number of a completed run: the 7,268 runs of all 16 example designs are bit-identical in versions 0.7.0 and 0.7.1, and so are the repetitions of 1,089 runs made with versions 0.1.0 and 0.5.0. Refused or reported since then:
+
+| Refused or reported since 0.7.1 | Before |
+|---|---|
+| Recursive filters whose rounding errors exceed 0.1 % of the output are refused, above $10^{-6}$ a warning is given | Ran, with a wrong waveform in extreme cases |
+| CSV files with an empty line between samples and no time column, or with an open quotation mark | Rows disappeared without notice |
+| Names of experiments, methods and conditions that consist of blanks | Accepted |
+| Unknown noise condition in a request for statistics | An empty result |
+| Relation of an adaptive reference that cannot be tested, because a signal has no power | Reported as *not related* |
 
 The digest of a configuration is unchanged for designs without a primary metric and a stated source, if they state the same settings. Since defaults are now written out, a new run of an old design usually has a new digest.
 

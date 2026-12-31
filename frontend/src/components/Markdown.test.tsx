@@ -19,6 +19,13 @@ describe("Markdown", () => {
     expect(screen.getByRole("link", { name: "Metrics" })).toHaveAttribute("href", "/documentation/evaluation_metrics");
   });
 
+  it("gives headings the anchors that links refer to", () => {
+    const { container } = show("## 2.1 The `SNR` (in dB)\n\n[here](#21-the-snr-in-db) [there](algorithms.md#wavelet)");
+    expect(container.querySelector("h2")).toHaveAttribute("id", "21-the-snr-in-db");
+    expect(screen.getByRole("link", { name: "here" }).getAttribute("href")).toMatch(/#21-the-snr-in-db$/);
+    expect(screen.getByRole("link", { name: "there" })).toHaveAttribute("href", "/documentation/algorithms#wavelet");
+  });
+
   it("does not render raw HTML", () => {
     const { container } = show('<img src="x" onerror="alert(1)">');
     expect(container.querySelector("img")).toBeNull();

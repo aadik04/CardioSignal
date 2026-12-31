@@ -1,7 +1,7 @@
 import { methodRole } from "../charts/theme";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { ConditionSummary, SummaryStatistics, SummaryView } from "../types/api";
-import { number, unitLabel } from "../utils/format";
+import { fixed, number, unitLabel } from "../utils/format";
 import { DIRECTION } from "./MetricTable";
 
 const cell = "num px-3 py-1.5 text-right whitespace-nowrap";
@@ -32,7 +32,7 @@ export function ConditionName({ condition }: { condition: ConditionSummary }) {
       <span className="block text-xs font-normal text-ink-3">{condition.unit ? `n counts ${condition.unit}s` : "no values"}</span>
       {condition.window_snr_db && (
         <span className="block text-xs font-normal text-ink-3" title="Power definition, inside the evaluation window. The target can refer to another definition or interval.">
-          Input SNR {condition.window_snr_db[0].toFixed(1)}{condition.window_snr_db[1].toFixed(1) !== condition.window_snr_db[0].toFixed(1) && ` to ${condition.window_snr_db[1].toFixed(1)}`} dB
+          Input SNR {[...new Set(condition.window_snr_db.map((value) => fixed(value, 1)))].join(" to ")} dB
         </span>
       )}
     </>

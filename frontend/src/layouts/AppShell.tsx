@@ -1,6 +1,6 @@
 import { AudioWaveform, BookOpen, ChartColumn, FlaskConical, Gauge, LayoutDashboard, Settings, SlidersHorizontal, Waves, Workflow } from "lucide-react";
-import { Suspense } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Suspense, useEffect } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ImportDialog } from "../components/ImportDialog";
 import { Loading, Notice } from "../components/ui";
@@ -124,6 +124,12 @@ function TopBar() {
 export function AppShell() {
   const { online, catalogue, importOpen, setImportOpen } = useWorkspace();
   const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  // A new page starts at its top. The browser restores the position for Back and Forward.
+  useEffect(() => {
+    if (navigation !== "POP") window.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
   return (
     <div className="flex min-h-screen">
       <Sidebar />

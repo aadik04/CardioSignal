@@ -8,6 +8,12 @@ export function number(value: number | null | undefined, digits = 4): string {
   return value.toFixed(Math.min(decimals, 6));
 }
 
+/** A fixed number of decimals. A value that rounds to zero carries no sign. */
+export function fixed(value: number, decimals: number): string {
+  const text = value.toFixed(decimals);
+  return Number(text) === 0 ? text.replace("-", "") : text;
+}
+
 /** Time to the millisecond, so that a segment is never described less exactly than it was set. */
 export function seconds(value: number): string {
   const total = Number(value.toFixed(3));

@@ -19,6 +19,7 @@ import numpy as np
 from research_engine.core import EngineError, InvalidParameterError
 from research_engine.evaluation import EVIDENCE_CATEGORIES, METRICS, EvaluationReport
 from research_engine.experiments import (
+    CLEAN_LABEL,
     ChainResult,
     Condition,
     ExperimentConfig,
@@ -47,7 +48,7 @@ from ..database.store import Store, now
 from ..errors import ConflictError, NotFoundError
 from ..schemas.requests import AnalysisOptions, View
 from ..settings import Settings
-from .designs import write_design
+from .designs import check_names, write_design
 from .export import comparison_table, run_table, summary_table, write_package, write_table
 from .presentation import clean, condition_view, failed_method, method_view
 from .recordings import RecordingService
@@ -112,6 +113,8 @@ class ExperimentService:
 
     def submit(self, config: ExperimentConfig, parent_id: str | None = None) -> dict[str, Any]:
         """Register the experiment and let the background thread run it."""
+        if parent_id is None:
+            check_names(config)
         experiment_id = self._register(config, parent_id)
         self._queue.put(experiment_id)
         return self.get(experiment_id)
@@ -180,6 +183,8 @@ class ExperimentService:
         if self.get(experiment_id)["status"] in _FINISHED:
             raise ConflictError("The experiment has already ended.")
         self._cancelled.add(experiment_id)
+        # A waiting experiment ends at once. The worker skips it when its turn comes.
+        self._store.cancel_waiting(experiment_id)
         return self.get(experiment_id)
 
     # Retrieval
@@ -240,10 +245,9 @@ class ExperimentService:
         def stopped() -> bool:
             return experiment_id in self._cancelled or "*" in self._cancelled
 
-        if stopped():
-            self._store.set_status(experiment_id, "cancelled", finished_at=now())
+        if stopped() or not self._store.start_waiting(experiment_id):
+            self._store.cancel_waiting(experiment_id)
             return
-        self._store.set_status(experiment_id, "running", started_at=now())
         config = self._config(self.get(experiment_id))
         (self._settings.results / experiment_id).mkdir(parents=True, exist_ok=False)
         archive = self._archive(experiment_id, config)
@@ -384,9 +388,17 @@ class ExperimentService:
         """Statistics over independent sources. Without ``metrics``, all that have values."""
         config = self._config(self.get(experiment_id))
         runs = self.runs(experiment_id)
+        facts = self._facts(config)
         chosen = list(available_metrics(runs)) if metrics is None else list(metrics)
+        # The summaries name a condition by the noise that a recording contains already.
+        known = {CLEAN_LABEL, *(item.label for item in config.noise_conditions),
+                 *(item.noise.label for item in facts.values() if item.noise is not None)}
+        for name in options.conditions or ():
+            if name not in known:
+                raise InvalidParameterError(
+                    f"'{name}' is not a noise condition of this experiment.")
         return analyse(
-            runs, config, self._facts(config), chosen, baseline=options.baseline,
+            runs, config, facts, chosen, baseline=options.baseline,
             confidence=options.confidence, correction=options.correction,
             methods=options.methods, conditions=options.conditions,
             recordings=options.recordings)

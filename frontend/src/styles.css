@@ -132,6 +132,10 @@
 .prose > * + * {
   margin-top: 0.9em;
 }
+.prose :is(h2, h3, h4) {
+  /* Keeps a linked heading clear of the bar at the top. */
+  scroll-margin-top: 64px;
+}
 .prose h1 {
   font-size: 24px;
   font-weight: 600;

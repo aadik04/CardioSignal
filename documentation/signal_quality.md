@@ -71,6 +71,8 @@ In a controlled experiment the true SNR of each window is known. The page *Signa
 3. **Spearman's correlation** with the SNR shows whether the relation is monotonic.
 4. The table of flagged and missed windows gives sensitivity and specificity of your rules.
 
+A window without a defined true SNR, because the clean signal is constant there, is left out of the AUC and the correlation. In the table it counts as undecided.
+
 Three cautions:
 
 - Windows of one recording are not independent, and overlapping windows share samples.

@@ -29,6 +29,15 @@ def check_amplitudes(x: FloatArray, name: str) -> None:
         )
 
 
+def _counts_up(x: FloatArray) -> bool:
+    """Whether ``x`` rises in equal steps, as sample numbers and time stamps do."""
+    if x.size < 10 or not np.isfinite(x).all() or not (np.diff(x) > 0).all():
+        return False
+    line = np.linspace(x[0], x[-1], x.size)
+    # Printed time stamps are rounded, so they may leave the line by less than one step.
+    return float(np.max(np.abs(x - line))) < (x[-1] - x[0]) / (x.size - 1)
+
+
 def signal_warnings(signals: FloatArray, fs: float, names: Sequence[str]) -> tuple[str, ...]:
     """Remarks on the sampling frequency, missing samples and flat channels."""
     remarks: list[str] = []
@@ -53,4 +62,7 @@ def signal_warnings(signals: FloatArray, fs: float, names: Sequence[str]) -> tup
                            f"({100 * missing / x.size:.2g} %) are missing.")
         if finite.size and is_constant(finite):
             remarks.append(f"Channel {name} is constant. It contains no signal.")
+        elif _counts_up(x):
+            remarks.append(f"Channel {name} rises in equal steps, like sample numbers or time "
+                           "stamps. It is probably not a signal.")
     return tuple(remarks)

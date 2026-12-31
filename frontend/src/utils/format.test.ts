@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { milliseconds, number, pValue, seconds, unitLabel } from "./format";
+import { fixed, milliseconds, number, pValue, seconds, unitLabel } from "./format";
 
 describe("number", () => {
   it.each([
@@ -46,3 +46,10 @@ it("replaces the placeholder unit by the unit of the recording", () => {
   expect(unitLabel("signal", "uV")).toBe("uV");
   expect(unitLabel("dB", "uV")).toBe("dB");
 });
+
+it.each([
+  [-0.04, 1, "0.0"],
+  [-0.05001, 1, "-0.1"],
+  [-1e-13, 4, "0.0000"],
+  [7, 1, "7.0"],
+])("writes %d with %i decimals", (value, decimals, expected) => expect(fixed(value, decimals)).toBe(expected));

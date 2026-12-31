@@ -14,8 +14,8 @@ import { usePreview } from "../hooks/usePreview";
 import { useStoredState } from "../hooks/useStoredState";
 import { isMethods, useWorkspace } from "../hooks/useWorkspace";
 import type { MethodConfig } from "../types/api";
-import { clone, METHOD_PRESETS, uniqueLabel } from "../utils/defaults";
-import { MAX_PREVIEW, validLabels } from "./FilteringLab";
+import { clone, METHOD_PRESETS, uniqueLabel, validLabels } from "../utils/defaults";
+import { MAX_PREVIEW } from "./FilteringLab";
 
 const ADAPTIVE = ["Adaptive", "Quality-aware"];
 const INITIAL = METHOD_PRESETS.filter((preset) => ["RLS mains canceller", "NLMS mains canceller", "Quality-aware strategy"].includes(preset.label));

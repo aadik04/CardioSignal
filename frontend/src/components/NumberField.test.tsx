@@ -31,6 +31,9 @@ describe("numberProblem", () => {
     ["0", { minimum: 0, exclusiveMinimum: true }, "Must be greater than 0."],
     ["11", { maximum: 10 }, "Must be at most 10."],
     ["1e-3", { minimum: 0 }, null],
+    [" -.5 ", {}, null],
+    ["0x10", {}, "Enter a number, with a point as decimal separator."],
+    ["0b1", {}, "Enter a number, with a point as decimal separator."],
   ])("judges %j with %j", (text, limits, expected) => expect(numberProblem(text, limits)).toBe(expected));
 });
 

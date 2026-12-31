@@ -47,10 +47,16 @@ export function ResponseFacts({ response, role }: { response: AvailableResponse;
 }
 
 /** Effective frequency response of every method, updated while its parameters change. */
-export function FilterResponse({ methods, roles, fs }: { methods: MethodConfig[]; roles: string[]; fs: number }) {
+export function FilterResponse({ methods, roles, fs, ready }: {
+  methods: MethodConfig[];
+  roles: string[];
+  fs: number;
+  /** Whether the backend can accept the methods. */
+  ready: boolean;
+}) {
   const [frequency, setFrequency] = useState<FrequencyScale>("linear");
   const [gain, setGain] = useState<GainScale>("full");
-  const response = useRequest(JSON.stringify({ fs, methods }), (signal) => api.response(fs, methods, signal), 250);
+  const response = useRequest(ready ? JSON.stringify({ fs, methods }) : null, (signal) => api.response(fs, methods, signal), 250);
   const items = response.data ?? [];
   return (
     <Panel

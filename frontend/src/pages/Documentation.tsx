@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, useParams } from "react-router-dom";
+import { NavLink, useLocation, useParams } from "react-router-dom";
 import { Markdown } from "../components/Markdown";
 import { DIRECTION, MetricExplanation } from "../components/MetricTable";
 import { Formula, TechnicalNotes } from "../components/Technical";
@@ -42,7 +42,7 @@ function Reference() {
       <Panel flush>
         {section === "algorithms" &&
           catalogue.algorithms.map((item) => (
-            <Item key={item.id} name={item.name} tags={<><Tag>{item.category}</Tag>{item.requires_reference && <Tag tone="warning">Needs a reference</Tag>}</>}>
+            <Item key={item.id} name={item.name} tags={<><Tag>{item.category}</Tag>{item.requires_reference && <Tag tone="warning">Needs a reference</Tag>}{item.superseded_by.length > 0 && <Tag tone="warning" title="Kept so that old experiments can be repeated.">Superseded</Tag>}</>}>
               <TechnicalNotes doc={item.documentation} version={item.version} />
               <Parameters items={item.parameters} />
             </Item>
@@ -120,6 +120,11 @@ function Parameters({ items }: { items: { name: string; label: string; unit: str
 
 function Guide({ slug }: { slug: string }) {
   const page = useRequest(slug, () => api.document(slug));
+  const { hash, key } = useLocation();
+  // The section exists only after the page has been loaded. `key` changes with every click.
+  useEffect(() => {
+    if (page.data && hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
+  }, [page.data, hash, key]);
   return (
     <>
       <ErrorNotice error={page.error} />

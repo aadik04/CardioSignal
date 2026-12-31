@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../services/api";
 import type { MethodConfig, NoiseConfig } from "../types/api";
+import { validLabels } from "../utils/defaults";
 import type { ResultTab } from "../components/PreviewResults";
 import { useRange } from "./useRange";
 import { useRequest } from "./useRequest";
@@ -19,6 +20,6 @@ export function usePreview(methods: MethodConfig[], noise: NoiseConfig | null) {
     evaluation,
     view: { start_s: range?.[0] ?? null, end_s: range?.[1] ?? null, spectrograms: tab === "spectrograms" },
   };
-  const request = useRequest(body && JSON.stringify(body), (signal) => api.preview(body!, signal), 250);
+  const request = useRequest(body && validLabels(methods) ? JSON.stringify(body) : null, (signal) => api.preview(body!, signal), 250);
   return { ...request, range, setRange, tab, setTab };
 }

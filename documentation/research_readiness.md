@@ -1,6 +1,6 @@
 # Research readiness report
 
-Result of an audit of the whole platform, version 0.7.0, on 31 December 2026. It asks whether CardioSignal is reliable enough for serious independent experiments.
+Result of an audit of the whole platform, version 0.7.0, on 31 December 2026, and of a second search for defects that led to version 0.7.1. It asks whether CardioSignal is reliable enough for serious independent experiments.
 
 **This is a report about the software.** It draws no conclusion about any denoising method. It does not show that the quality-aware strategy is new, effective or clinically useful, and the audit is no substitute for a review by another person: it was carried out by the same AI assistant that wrote the software.
 
@@ -64,6 +64,8 @@ NSTDB and MITDB, version 1.0.0. All records load, the stated SNRs of NSTDB are r
 
 ## 5. Findings and corrections
 
+### Audit of version 0.7.0
+
 No error was found in a formula, and **no correction changed the number of a completed run**. These defects were found and corrected. The defects of calculation, import and error handling have tests that fail with version 0.6.0. The changes of appearance were checked in the browser.
 
 | Finding | Consequence | Correction |
@@ -78,26 +80,49 @@ No error was found in a formula, and **no correction changed the number of a com
 | Kurtosis and skewness were given for windows that vary by rounding only | Meaningless number | Unavailable |
 | Small texts on inset panels of the light theme had a contrast of 4.4 to 1; all pages had the same title; headings skipped a level | Harder to read and navigate | Corrected |
 
+### Second search, version 0.7.1
+
+It used random settings, damaged files, every route of the backend and every page of the interface. **One correction changes numbers**: wavelet denoising with *hard* shrinkage and the rule *SURE* or *BayesShrink*. All example designs give the same bits as before.
+
+| Finding | Consequence | Correction |
+|---|---|---|
+| Recursive band-stop filters of high order with a wide stopband can consist largely of rounding errors | **Wrong waveform without notice** | Measured for every design: warning above $10^{-6}$ of the output, refusal above $10^{-3}$ |
+| Hard thresholding kept a coefficient that equals the threshold | One coefficient per level remained that the rule removes | Follows the formula, algorithm version 1.0.1 |
+| CSV files lost rows at an empty line or an open quotation mark | **All later samples shifted without notice** | Refused, with the reason |
+| A short gap could disappear from the plot of a long recording | Missing samples overlooked | Every gap stays visible |
+| Design files could pick a recording with the same samples but another unit | Wrong unit in a repetition elsewhere | Unit and beats are compared too |
+| Different sources stated for one person, or noise added to a noisy recording, passed without a remark | Sample looks larger, or noise counts as reference | Caution in the review of the design |
+| The verdict *not related* was given for adaptive references that could not be tested | Misleading | No verdict, with the reason |
+| One window with a constant clean signal blocked the comparison of quality indicators | Analysis unavailable | That window is left out |
+| Muscle noise of a few samples, spectrograms without overlap, wrong types in design files, very large integers and figure limits that are not finite caused internal errors | No result and no reason | Works or is refused with an explanation |
+| Labels with `$` broke exported figures, long names squeezed or cut them, and SVG files differed between exports | Figures missing, hard to read or not repeatable | Corrected |
+| Removing a row in a list of methods, steps or noise passed its invalid text to the next row | Wrong field marked | Every row keeps its own state |
+| The comparison table lacked the detector's own errors, and only one of several limits was drawn | Beat metrics easily misread | Shown |
+| A cancelled experiment that was still waiting ended only when its turn came; a page kept its error after the backend came back | Confusing | Corrected |
+
+Smaller defects of wording and display were corrected as well.
+
 ## 6. Test results
 
 Run on 31 December 2026 with Python 3.15.3 on macOS (Apple silicon):
 
 | Suite | Result |
 |---|---|
-| Engine, including `tests/test_audit.py` | 1060 passed |
+| Engine, including `tests/test_audit.py` | 1094 passed |
 | Real MIT-BIH files | 14 passed |
-| Backend, including the complete workflow | 188 passed |
-| Interface | 145 passed |
+| Backend, including the complete workflow | 241 passed |
+| Interface | 178 passed |
 | Ruff, TypeScript, production build | no errors |
 
-`tests/test_audit.py` calculates expected values from definitions with plain NumPy. In addition, three programs called the algorithms with random settings and signals for 50 seconds each, and about 15,000 random requests went to the running backend. Most of these were refused as invalid, which was their purpose. After the corrections, new random calls and another 8,100 requests found no further defect.
+`tests/test_audit.py` calculates expected values from definitions with plain NumPy. In addition, three programs called the algorithms with random settings and signals for 50 seconds each, and about 15,000 random requests went to the running backend. Most of these were refused as invalid, which was their purpose. After the corrections, new random calls and another 8,100 requests found no further defect. The second search repeated this with other random settings and found the defects listed for version 0.7.1. **This shows that random testing does not find everything**, and further defects must be expected.
 
 **Passing tests show that the software computes what it documents. They are no scientific validation.**
 
 ## 7. Reproducibility
 
 - A fresh installation by the README passed the complete test suite of version 0.6.0. An experiment with eight methods and five noise types gave the same bits there as here, and with one or several threads.
-- 1,089 runs made with versions 0.1.0 and 0.5.0 were repeated with version 0.7.0. All are bit-identical.
+- 1,089 runs made with versions 0.1.0 and 0.5.0 were repeated with versions 0.7.0 and 0.7.1. All are bit-identical.
+- The 7,268 runs of the 16 example designs give identical signals and metrics in versions 0.7.0 and 0.7.1.
 - [Reproducibility](reproducibility.md#sources-of-nondeterminism) lists the sources of nondeterminism.
 
 ## 8. Performance and reliability
@@ -126,6 +151,7 @@ When the backend was killed during an experiment, the database stayed intact, al
 - **The 14 evaluation recordings have been used once**, and 13 of them come from the part of MITDB that was selected for uncommon arrhythmias.
 - **Noise in a real ECG can depend on the ECG and on movement.** Added noise does not.
 - **One detector, one database, one computer.**
+- **Exported figures lack characters that their font does not contain,** such as Chinese and Japanese ones. They appear as empty boxes. Data files are not affected.
 
 [Scientific assumptions](scientific_assumptions.md) lists what follows from each assumption.
 

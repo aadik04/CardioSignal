@@ -24,7 +24,7 @@ function DesignRow({ design, designs, active, onLoad, onChanged }: { design: Sav
       </p>
       <div className="mt-1.5 -ml-3 flex flex-wrap">
         <Button variant="quiet" onClick={() => onLoad(config, design.id)}>Load</Button>
-        <Button variant="quiet" busy={busy} onClick={() => void run(async () => (await api.saveDesign({ ...config, name: uniqueLabel(config.name, designs.map((item) => item.name)) }), onChanged()))}>
+        <Button variant="quiet" busy={busy} onClick={() => void run(async () => (await api.saveDesign({ ...config, name: uniqueLabel(config.name, designs.map((item) => item.name), 200) }), onChanged()))}>
           <Copy size={13} aria-hidden />
           Duplicate
         </Button>
@@ -49,15 +49,19 @@ function DesignRow({ design, designs, active, onLoad, onChanged }: { design: Sav
 }
 
 /** Saved designs, and designs from files. */
-export function DesignLibrary({ designs, active, onLoad }: { designs: RequestState<SavedDesign[]>; active: string | null; onLoad: (config: ExperimentConfig, id: string | null) => void }) {
+export function DesignLibrary({ designs, active, opened, onLoad }: {
+  designs: RequestState<SavedDesign[]>;
+  active: string | null;
+  /** Name of the file that the form was loaded from. */
+  opened: string | null;
+  onLoad: (config: ExperimentConfig, id: string | null, file?: string) => void;
+}) {
   const { refreshRecordings } = useWorkspace();
   const input = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useAction();
-  const [opened, setOpened] = useState<string | null>(null);
   const items = designs.data ?? [];
   const read = (file: File) =>
     run(async () => {
-      setOpened(null);
       let document: unknown;
       try {
         document = JSON.parse(await file.text());
@@ -67,8 +71,7 @@ export function DesignLibrary({ designs, active, onLoad }: { designs: RequestSta
       const config = await api.readDesign(document);
       // Synthetic recordings of the file may have been created.
       await refreshRecordings();
-      onLoad(config, null);
-      setOpened(file.name);
+      onLoad(config, null, file.name);
     });
   return (
     <Panel

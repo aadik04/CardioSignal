@@ -206,6 +206,16 @@ class Store:
         self._write(f"UPDATE experiments SET {columns} WHERE id = ?",
                     (status, *fields.values(), experiment_id))
 
+    def start_waiting(self, experiment_id: str) -> bool:
+        """Mark a queued experiment as running. ``False`` if it is not waiting any more."""
+        return self._write("UPDATE experiments SET status = 'running', started_at = ? "
+                           "WHERE id = ? AND status = 'queued'", (now(), experiment_id)) == 1
+
+    def cancel_waiting(self, experiment_id: str) -> None:
+        """Mark an experiment as cancelled if it has not started."""
+        self._write("UPDATE experiments SET status = 'cancelled', finished_at = ? "
+                    "WHERE id = ? AND status = 'queued'", (now(), experiment_id))
+
     def interrupt_unfinished(self) -> None:
         """Mark experiments left over from a previous process. They are never resumed silently."""
         self._write(

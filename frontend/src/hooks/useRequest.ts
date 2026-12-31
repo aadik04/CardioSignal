@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../services/api";
 
+/** Sent on `window` whenever a connection check succeeds. */
+export const BACKEND_FOUND = "cardiosignal:backend-found";
+
 export interface RequestState<T> {
   data: T | null;
   error: ApiError | null;
@@ -58,6 +61,13 @@ export function useRequest<T>(
   }, [key, version, delay]);
 
   const reload = useCallback(() => setVersion((value) => value + 1), []);
+  // A page that lost the backend must not keep its error once the backend is back.
+  const lost = state.error?.code === "offline";
+  useEffect(() => {
+    if (!lost) return;
+    window.addEventListener(BACKEND_FOUND, reload);
+    return () => window.removeEventListener(BACKEND_FOUND, reload);
+  }, [lost, reload]);
   return { ...state, reload };
 }
 

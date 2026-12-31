@@ -148,6 +148,11 @@ def generate_noise(
         params = model.resolve(item.parameters)
         i0 = round(item.onset_s * fs)
         i1 = n if item.duration_s is None else min(n, i0 + round(item.duration_s * fs))
+        if i0 + 2 <= n and i1 - i0 < 2:
+            raise InvalidParameterError(
+                f"{model.name} lasts {item.duration_s:g} s, which is less than two samples at "
+                f"{fs:g} Hz."
+            )
         if i1 - i0 < 2:
             raise InvalidParameterError(
                 f"{model.name} starts at {item.onset_s:g} s, outside the {n / fs:g} s segment."

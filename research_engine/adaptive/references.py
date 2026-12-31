@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +33,8 @@ class ReferenceConfig(BaseModel):
     #: ``delayed_input``: decorrelation delay.
     delay_ms: float = Field(default=100.0, gt=0, allow_inf_nan=False)
     #: ``simulated_sensor``: FIR path from the noise source to the sensor.
-    path: list[float] = Field(default_factory=lambda: [1.0], min_length=1, max_length=256)
+    path: list[Annotated[float, Field(allow_inf_nan=False)]] = Field(
+        default_factory=lambda: [1.0], min_length=1, max_length=256)
     #: ``simulated_sensor``: RMS of independent sensor noise relative to the reference RMS.
     sensor_noise_ratio: float = Field(default=0.1, ge=0, le=100, allow_inf_nan=False)
     #: ``simulated_sensor``: fraction of the clean ECG that leaks into the sensor.

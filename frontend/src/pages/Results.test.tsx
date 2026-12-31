@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Plotly from "plotly.js-dist-min";
 import { beforeEach, expect, it, vi } from "vitest";
+import { ComparisonTable } from "../components/ComparisonTable";
+import { WorkspaceProvider } from "../hooks/useWorkspace";
 import { catalogue, experiment, fakeBackend, recording } from "../test/backend";
 import { renderApp } from "../test/render";
 import type { ConditionSummary, ExperimentOverview, MetricInfo, Run, SummaryStatistics, SummaryView } from "../types/api";
@@ -108,4 +110,13 @@ it("offers the package with signals only if they are stored", async () => {
   renderApp("/results/exp_1");
   expect(await screen.findByRole("link", { name: "Package with signals" })).toHaveAttribute("href", "/api/experiments/exp_1/package.zip?signals=true");
   expect(screen.getByRole("link", { name: "Design" })).toHaveAttribute("href", "/api/experiments/exp_1/design.json");
+});
+
+it("shows the detector's own errors next to beat metrics", async () => {
+  const beats = metric("f1", "Beat F1", { better: "higher", unit: "", requires: "beats" as MetricInfo["requires"] });
+  render(<WorkspaceProvider><ComparisonTable methods={["No processing", "Filter"]} analyses={[view(RMSE), view(beats, { conditions: [condition("emg 0", 0, { detector: statistics(0.97) }), condition("emg 6", 6, { detector: statistics(0.97) })] })]} /></WorkspaceProvider>);
+  const rows = screen.getAllByRole("row", { name: /Detector on the clean reference/ });
+  expect(rows).toHaveLength(2);
+  expect(within(rows[0]!).getByText("0.9700")).toBeInTheDocument();
+  expect(within(rows[0]!).getByText("n/a")).toHaveAttribute("title", "Applies to beat metrics only.");
 });

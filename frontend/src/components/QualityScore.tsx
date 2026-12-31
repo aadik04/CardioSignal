@@ -2,7 +2,7 @@ import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import type { Range } from "../charts/Plot";
 import { FeatureChart } from "../charts/FeatureChart";
-import type { QualityFeatureInfo, QualityView, ScoreComponent, ScoreConfig } from "../types/api";
+import type { QualityFeatureInfo, QualityView, ScoreComponent, ScoreConfig, WindowScore } from "../types/api";
 import { number } from "../utils/format";
 import { NumberField } from "./NumberField";
 import { Formula } from "./Technical";
@@ -79,6 +79,17 @@ export function ScoreEditor({ value, onChange, preset, features }: {
   );
 }
 
+const NO_RULES: number[] = [];
+/** A little more than 0 to 1, so that markers at the ends are not cut. */
+const WHOLE_SCALE: Range = [-0.05, 1.05];
+
+/** Several components can share the lowest quality. A perfect one is not a weakness. */
+function isWeakest(score: WindowScore | null | undefined, feature: string): boolean {
+  const quality = score?.qualities[feature];
+  if (!score?.weakest || typeof quality !== "number" || quality >= 1) return false;
+  return quality === score.qualities[score.weakest];
+}
+
 /** The score per window, always together with what it was made of. */
 export function ScorePanel({ view, config, features, range, onRange, loading }: {
   view: QualityView;
@@ -98,7 +109,7 @@ export function ScorePanel({ view, config, features, range, onRange, loading }: 
         <Notice kind="warning">A heuristic for sorting windows of similar recordings. It is not a validated quality index and says nothing about the health of a person. The end points come from MIT-BIH recordings and may not suit others.</Notice>
         {missing.length > 0 && <Notice>Some windows have no score, because an indicator is unavailable: {missing.map(name).join(", ")}.</Notice>}
         {windows.some((window) => window.features.score !== null) && (
-          <FeatureChart windows={windows} feature="score" title="Score (0 to 1)" threshold={null} segment={view.condition.segment_s} range={range} onRange={onRange} loading={loading} />
+          <FeatureChart windows={windows} feature="score" title="Score (0 to 1)" thresholds={NO_RULES} limits={WHOLE_SCALE} segment={view.condition.segment_s} range={range} onRange={onRange} loading={loading} />
         )}
         <div className="overflow-x-auto text-[13px]">
           <Formula block tex={config.combine === "mean" ? "S = \\frac{\\sum_i w_i q_i}{\\sum_i w_i},\\qquad q_i = \\min\\bigl(1, \\max(0, \\tfrac{v_i - p_i}{g_i - p_i})\\bigr)" : "S = \\min_i q_i,\\qquad q_i = \\min\\bigl(1, \\max(0, \\tfrac{v_i - p_i}{g_i - p_i})\\bigr)"} />
@@ -125,14 +136,14 @@ export function ScorePanel({ view, config, features, range, onRange, loading }: 
                   <td className="num py-1 pr-3 whitespace-nowrap">{window.start_s.toFixed(2)}–{window.end_s.toFixed(2)}</td>
                   <td className="num px-3 py-1 text-right font-medium">{number(window.score?.value, 3)}</td>
                   {config.components.map((item) => (
-                    <td key={item.feature} className={`num px-3 py-1 text-right ${window.score?.weakest === item.feature && (window.score.qualities[item.feature] ?? 1) < 1 ? "text-warn" : ""}`}>{number(window.score?.qualities[item.feature], 3)}</td>
+                    <td key={item.feature} className={`num px-3 py-1 text-right ${isWeakest(window.score, item.feature) ? "text-warn" : ""}`}>{number(window.score?.qualities[item.feature], 3)}</td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-ink-3">Columns show the quality of each component from 0 to 1. The weakest one is highlighted.</p>
+        <p className="text-xs text-ink-3">Columns show the quality of each component from 0 to 1. The weakest are highlighted.</p>
       </div>
     </Panel>
   );

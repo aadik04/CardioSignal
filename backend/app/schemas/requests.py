@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from research_engine.evaluation import EvaluationConfig
 from research_engine.experiments import MethodConfig, RecordingSelection
@@ -13,19 +13,28 @@ from research_engine.noise_models import NoiseConfig
 from research_engine.quality_assessment import QualityConfig, QualityRule, ScoreConfig
 
 
+def _not_blank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("must not be blank")
+    return text
+
+
+Name = Annotated[str, Field(max_length=200), AfterValidator(_not_blank)]
+
+
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
 class SyntheticRequest(Request):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: Name | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class NoisyRequest(Request):
     """A noise condition to be stored as a recording of its own."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: Name | None = None
     selection: RecordingSelection
     noise: NoiseConfig
     seed: int = Field(default=1, ge=0, lt=2**32)
@@ -34,7 +43,7 @@ class NoisyRequest(Request):
 class ProcessedRequest(Request):
     """A method whose output is to be stored as a recording of its own."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: Name | None = None
     selection: RecordingSelection
     method: MethodConfig
     noise: NoiseConfig | None = None
@@ -117,8 +126,8 @@ class DesignFile(Request):
 
 
 class ProjectText(Request):
-    name: str = Field(min_length=1, max_length=200)
+    name: Name
     description: str = Field(max_length=5000)
-    research_question: str = Field(min_length=1, max_length=2000)
+    research_question: Annotated[str, Field(max_length=2000), AfterValidator(_not_blank)]
     hypothesis: str = Field(max_length=2000)
     notes: str = Field(default="", max_length=20000)

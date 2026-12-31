@@ -149,7 +149,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
     { value: "spectra", label: "Spectra" },
     { value: "spectrograms", label: "Spectrograms" },
     ...(adaptation.length > 0 ? [{ value: "adaptation" as const, label: "Adaptation" }] : []),
-    ...(methods.some((method) => decisionsOf(method).length > 0) ? [{ value: "decisions" as const, label: "Decisions" }] : []),
+    ...(methods.some((method) => decisionsOf(method.steps).length > 0) ? [{ value: "decisions" as const, label: "Decisions" }] : []),
   ];
   const current = tabs.some((item) => item.value === tab) ? tab : "waveforms";
   const note = decimationNote(condition.signal);

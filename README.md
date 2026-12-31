@@ -174,7 +174,7 @@ The engine is independent of the interface and can be used from scripts and note
 | Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
 | Reproduction of a published result | **Not done.** It is stage 2 of the roadmap |
 | Quality-aware strategy with explicit rules, a control and a log of decisions | Implemented as a first version. Its limits are engineering choices |
-| Audit of the whole platform | Done with version 0.7.0. See [research_readiness.md](documentation/research_readiness.md) |
+| Audit of the whole platform | Done with version 0.7.0, second search for defects with 0.7.1. See [research_readiness.md](documentation/research_readiness.md) |
 | Machine learning | **Not included.** Requirements are in the roadmap |
 
 ## Known limitations

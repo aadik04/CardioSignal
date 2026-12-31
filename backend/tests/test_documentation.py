@@ -29,6 +29,20 @@ def test_links_and_formulas(path):
     assert prose.replace("$$", "").count("$") % 2 == 0
 
 
+def anchors(path):
+    """Anchors of the headings, by the rule that code hosts and the interface use."""
+    text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
+    titles = re.findall(r"^#{1,6} +(.+)$", text, flags=re.M)
+    return {re.sub(r"[^\w\s-]", "", title.replace("`", "")).strip().lower().replace(" ", "-")
+            for title in titles}
+
+
+@pytest.mark.parametrize("path", PAGES, ids=lambda path: str(path.relative_to(ROOT)))
+def test_links_to_sections(path):
+    for page, section in re.findall(r"\]\((?!https?:)([^)#]*)#([^)]+)\)", path.read_text("utf-8")):
+        assert section in anchors(path.parent / page if page else path), f"{page}#{section}"
+
+
 def test_the_script_in_the_documentation_works(capsys):
     text = (ROOT / "documentation" / "example_workflows.md").read_text(encoding="utf-8")
     code = re.search(r"```python\n(.*?)```", text, flags=re.S)

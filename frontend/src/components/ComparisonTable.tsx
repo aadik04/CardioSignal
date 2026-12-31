@@ -40,11 +40,13 @@ export function ComparisonTable({ analyses, methods }: { analyses: SummaryView[]
           </thead>
           {first.conditions.map((condition, place) => {
             const cells = analyses.map((analysis) => analysis.conditions[place]!);
+            // Beat metrics judge the detector too, so its result on the clean signal belongs here.
+            const detector = cells.some((item) => item.detector !== null);
             const units = analyses.map((analysis, index) => unitLabel(analysis.metric.unit, cells[index]!.signal_unit ?? "mixed units"));
             return (
               <tbody key={`${condition.noise_label}/${condition.category}`} className="border-b border-line">
                 <tr className="border-b border-line/50 text-ink-2">
-                  <th scope="rowgroup" rowSpan={condition.methods.length + 1} className="py-1.5 pr-3 pl-4 text-left align-top font-medium text-ink">
+                  <th scope="rowgroup" rowSpan={condition.methods.length + (detector ? 2 : 1)} className="py-1.5 pr-3 pl-4 text-left align-top font-medium text-ink">
                     {/* The first metric may lack values that others have. */}
                     <ConditionName condition={cells.find((item) => item.unit !== null) ?? condition} />
                   </th>
@@ -53,6 +55,14 @@ export function ComparisonTable({ analyses, methods }: { analyses: SummaryView[]
                     <Value key={index} summary={item.input} reason={item.unavailable ?? "Not defined for the input."} />
                   ))}
                 </tr>
+                {detector && (
+                  <tr className="border-b border-line/50 text-ink-2">
+                    <td className="px-3 py-1.5">Detector on the clean reference</td>
+                    {cells.map((item, index) => (
+                      <Value key={index} summary={item.detector} reason="Applies to beat metrics only." />
+                    ))}
+                  </tr>
+                )}
                 {condition.methods.map((method, row) => (
                   <tr key={method.method} className="border-b border-line/50 last:border-b-0">
                     <td className="px-3 py-1.5">

@@ -17,11 +17,14 @@ export interface NumberFieldProps {
   exclusiveMaximum?: boolean;
 }
 
+/** Decimal notation. `Number` alone would also read "0x10" as 16. */
+export const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
 /** Explain why `text` is not acceptable, or return `null`. */
 export function numberProblem(text: string, props: Omit<NumberFieldProps, "label" | "value" | "onChange">): string | null {
   const trimmed = text.trim();
   if (trimmed === "") return props.nullable ? null : "Enter a number.";
-  const value = Number(trimmed);
+  const value = DECIMAL.test(trimmed) ? Number(trimmed) : Number.NaN;
   if (!Number.isFinite(value)) return "Enter a number, with a point as decimal separator.";
   if (props.integer && !Number.isInteger(value)) return "Enter a whole number.";
   const { minimum, maximum } = props;

@@ -65,7 +65,10 @@ class ParameterSpec:
         # bool is a subclass of int; accepting True as 1 would hide mistakes.
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise InvalidParameterError(f"Parameter '{self.name}' must be a number.")
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:  # an integer beyond the range of double precision
+            number = math.inf
         if not math.isfinite(number):
             raise InvalidParameterError(f"Parameter '{self.name}' must be finite.")
         if self.kind == "int" and not number.is_integer():

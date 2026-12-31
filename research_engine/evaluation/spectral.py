@@ -91,6 +91,13 @@ def spectrogram(
                                  fft_mode="onesided2X")
     p0 = transform.lower_border_end[1]
     p1 = transform.upper_border_begin(signal.size)[1]
+    if p0 >= p1:
+        # No complete window lies on this grid. With this hop the first one starts at sample 0.
+        hop = max(1, nperseg // 2)
+        transform = sps.ShortTimeFFT(sps.get_window("hann", nperseg), hop, fs, scale_to="psd",
+                                     fft_mode="onesided2X")
+        p0 = transform.lower_border_end[1]
+        p1 = transform.upper_border_begin(signal.size)[1]
     values = transform.spectrogram(signal, detr="constant", p0=p0, p1=p1)
     times = transform.t(signal.size, p0=p0, p1=p1)
     return Spectrogram(

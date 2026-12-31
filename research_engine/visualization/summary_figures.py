@@ -13,11 +13,23 @@ from typing import Literal
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties
+from matplotlib.textpath import TextToPath
 
 from ..core import InvalidParameterError
 from ..evaluation import EVIDENCE_CATEGORIES, Summary
 from ..experiments.analysis import INPUT_ROW, ConditionSummary, MethodSummary, MetricAnalysis
-from .figures import INK, MUTED, FigureFormat, new_figure, render, style
+from .figures import (
+    INK,
+    MUTED,
+    TICK_SIZE,
+    FigureFormat,
+    new_figure,
+    plain,
+    render,
+    shortened,
+    style,
+)
 
 SummaryKind = Literal["points", "bars", "box", "lines", "types"]
 
@@ -28,6 +40,9 @@ _INPUT_COLOUR = "#76828e"
 #: Fewer values do not have meaningful quartiles; the values themselves are shown.
 BOX_MINIMUM = 5
 _MOST_PANELS = 24
+#: Degrees by which the names of the methods are turned.
+_SLANT = 35
+_WIDTH = 7.0
 
 
 def _look(index: int) -> tuple[str, str]:
@@ -43,9 +58,10 @@ def _bar_error(summary: Summary) -> tuple[float, float]:
 
 
 def _title(group: ConditionSummary, several_categories: bool) -> str:
+    label = plain(group.noise_label, 28)
     if not several_categories:
-        return group.noise_label
-    return f"{group.noise_label} (category {EVIDENCE_CATEGORIES[group.category]['number']})"
+        return label
+    return f"{label} (category {EVIDENCE_CATEGORIES[group.category]['number']})"
 
 
 def _grid(panels: int, columns: int, height: float) -> tuple[Figure, list[Axes]]:
@@ -55,7 +71,7 @@ def _grid(panels: int, columns: int, height: float) -> tuple[Figure, list[Axes]]
             "page. Select fewer conditions.")
     columns = min(columns, panels)
     rows = math.ceil(panels / columns)
-    figure = new_figure(7.0, height * rows + 0.9)
+    figure = new_figure(_WIDTH, height * rows + 0.9)
     axes = figure.subplots(rows, columns, squeeze=False, sharey=True).ravel().tolist()
     for axis in axes[panels:]:
         axis.set_visible(False)
@@ -101,15 +117,28 @@ def _unit(analysis: MetricAnalysis, shown: Sequence[ConditionSummary]) -> str:
     if unit == "signal":
         units = {group.signal_unit for group in shown if group.signal_unit}
         unit = units.pop() if len(units) == 1 else "signal units"
-        unit = "" if unit == "unknown" else unit
+        unit = "" if unit == "unknown" else plain(unit)
     return f"{analysis.metric.name} ({unit})" if unit else analysis.metric.name
+
+
+def _room(names: Sequence[str], columns: int) -> tuple[int, float]:
+    """Columns and height of a panel in inches that leave space for the slanted names."""
+    font = FontProperties(size=TICK_SIZE)
+    # Points, as measured by the font itself. The names are plain text, not formulas.
+    measure = TextToPath().get_text_width_height_descent
+    widest = max(measure(name.replace(r"\$", "$"), font, False)[0] for name in names) / 72
+    slant = math.radians(_SLANT)
+    # At least 1.2 inches of every column belong to the axes.
+    columns = max(1, min(columns, int(_WIDTH / (widest * math.cos(slant) + 1.2))))
+    return columns, 2.1 + max(0.0, widest * math.sin(slant) - 0.6)
 
 
 def _per_condition(analysis: MetricAnalysis, shown: Sequence[ConditionSummary],
                    methods: Sequence[str], kind: str) -> tuple[Figure, list[Axes]]:
     """One panel per condition with the methods side by side."""
     several = len({group.category for group in shown}) > 1
-    figure, axes = _grid(len(shown), 2 if len(methods) > 4 else 3, 2.1)
+    names = [shortened(name) for name in methods]
+    figure, axes = _grid(len(shown), *_room(names, 2 if len(methods) > 4 else 3))
     for axis, group in zip(axes, shown, strict=True):
         for index, item in enumerate(group.methods):
             if item.summary is None:
@@ -137,8 +166,8 @@ def _per_condition(analysis: MetricAnalysis, shown: Sequence[ConditionSummary],
                               capsize=2.5)
         if group.input is not None and kind != "bars":
             axis.axhline(group.input.mean, color=_INPUT_COLOUR, linewidth=0.8, linestyle="--")
-        axis.set_xticks(range(len(methods)), methods, rotation=35, ha="right",
-                        rotation_mode="anchor")
+        axis.set_xticks(range(len(methods)), names,
+                        rotation=_SLANT, ha="right", rotation_mode="anchor")
         axis.set_xlim(-0.6, len(methods) - 0.4)
         axis.set_title(_title(group, several), loc="left", fontsize=8, color=INK)
         if kind == "bars" or analysis.metric.better == "zero":
@@ -186,14 +215,15 @@ def _lines(analysis: MetricAnalysis, shown: Sequence[ConditionSummary],
             axis.errorbar([x for x, _ in known], [summary.mean for _, summary in known],
                           yerr=np.array([_bar_error(summary) for _, summary in known]).T,
                           color=colour, marker=marker, markersize=4, linewidth=1.2, capsize=2,
-                          label=method)
+                          label=plain(method, 34))
         before = [(group.condition.target_snr_db, group.input.mean) for group in items
                   if group.input]
         if before:
             axis.plot([x for x, _ in before], [y for _, y in before], color=_INPUT_COLOUR,
                       linewidth=0.9, linestyle="--", label=INPUT_ROW)
         category = f" (category {EVIDENCE_CATEGORIES[items[0].category]['number']})"
-        axis.set_title(name + (category if several else ""), loc="left", fontsize=8, color=INK)
+        axis.set_title(plain(name, 50) + (category if several else ""), loc="left", fontsize=8,
+                       color=INK)
         definition = items[0].condition.snr_definition
         axis.set_xlabel("Target SNR of the input (dB"
                         + (", QRS amplitude)" if definition == "qrs_amplitude" else ")"),
@@ -233,8 +263,9 @@ def _types(analysis: MetricAnalysis, shown: Sequence[ConditionSummary],
             axis.errorbar([x for x, _ in known], [summary.mean for _, summary in known],
                           yerr=np.array([_bar_error(summary) for _, summary in known]).T,
                           color=colour, marker=marker, markersize=4.5, linestyle="none",
-                          elinewidth=1.1, capsize=2, label=method)
-        axis.set_xticks(range(len(items)), [group.noise_label for group in items])
+                          elinewidth=1.1, capsize=2, label=plain(method, 34))
+        axis.set_xticks(range(len(items)), [plain(group.noise_label, max(12, 90 // len(items)))
+                                            for group in items])
         axis.set_xlim(-0.5, len(items) - 0.5)
         text = f"Input at {level:g} dB SNR"
         if definition == "qrs_amplitude":

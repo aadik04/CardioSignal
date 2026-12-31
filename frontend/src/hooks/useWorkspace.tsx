@@ -12,6 +12,7 @@ import type {
   Selection,
 } from "../types/api";
 import { clone, DEFAULT_EVALUATION, DEFAULT_NOISE, METHOD_PRESETS } from "../utils/defaults";
+import { BACKEND_FOUND } from "./useRequest";
 import { useStoredState } from "./useStoredState";
 
 /** Long recordings open with this much signal; the interval can be changed anywhere. */
@@ -110,7 +111,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const check = () =>
       api
         .health()
-        .then((result) => active && (setHealth(result), setOnline(true)))
+        .then((result) => {
+          if (!active) return;
+          setHealth(result);
+          setOnline(true);
+          // Sent every time: a request can also fail between two checks.
+          window.dispatchEvent(new Event(BACKEND_FOUND));
+        })
         .catch(() => active && setOnline(false));
     void check();
     const timer = window.setInterval(check, 10_000);

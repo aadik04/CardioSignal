@@ -218,6 +218,10 @@ class PowerlineInterference(NoiseModel):
         return out, {}
 
 
+#: Samples by which sosfiltfilt extends the noise of :class:`MuscleNoise` at both ends.
+_EMG_PADDING = 27
+
+
 @register_noise_model
 class MuscleNoise(NoiseModel):
     id = "emg"
@@ -263,6 +267,8 @@ class MuscleNoise(NoiseModel):
             )
         # Generate a margin on both sides and discard it, so filter transients are not used.
         margin = math.ceil(5.0 * fs / low)
+        if n + 2 * margin <= _EMG_PADDING:  # too short for the filter below
+            margin = _EMG_PADDING
         white = rng.standard_normal(n + 2 * margin)
         sos = sps.butter(4, [low, high], btype="bandpass", fs=fs, output="sos")
         out = sps.sosfiltfilt(sos, white)[margin : margin + n]

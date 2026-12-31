@@ -2,12 +2,13 @@ import type { CompletedMethod, DecisionRecord } from "../types/api";
 import { number } from "../utils/format";
 import { Details, Tag } from "./ui";
 
-/** The decision records of a method, one per quality-aware step. */
-export function decisionsOf(method: CompletedMethod): DecisionRecord[] {
-  return method.steps.flatMap((step) => (step.diagnostics.decisions ? [step.diagnostics.decisions as DecisionRecord] : []));
+/** The decision records in the steps of a method, one per quality-aware step. */
+export function decisionsOf(steps: CompletedMethod["steps"]): DecisionRecord[] {
+  return steps.flatMap((step) => (step.diagnostics.decisions ? [step.diagnostics.decisions as DecisionRecord] : []));
 }
 
-function Log({ record, start }: { record: DecisionRecord; start: number }) {
+/** Every segment with what was found, what was applied and why. */
+export function DecisionTable({ record, start }: { record: DecisionRecord; start: number }) {
   const conditions = record.rules.flatMap((rule) => rule.conditions);
   const finding = (id: string) => record.rules.find((rule) => rule.id === id)?.finding ?? id;
   return (
@@ -74,7 +75,7 @@ export function DecisionLog({ methods, roles, start }: { methods: CompletedMetho
   return (
     <div className="space-y-6">
       {methods.flatMap((method) =>
-        decisionsOf(method).map((record, index) => (
+        decisionsOf(method.steps).map((record, index) => (
           <section key={`${method.label} ${index}`} aria-label={`Decisions of ${method.label}`}>
             <h3 className="mb-2 flex flex-wrap items-center gap-2 text-[13px] font-medium">
               <span aria-hidden className="h-0.5 w-4 rounded" style={{ background: `var(--${roles[method.label] ?? "s-6"})` }} />
@@ -84,7 +85,7 @@ export function DecisionLog({ methods, roles, start }: { methods: CompletedMetho
               </span>
               {record.mode === "always" && <Tag tone="warning" title="A control for the experiment. The rules are evaluated but not used.">Same steps everywhere</Tag>}
             </h3>
-            <Log record={record} start={start} />
+            <DecisionTable record={record} start={start} />
           </section>
         )),
       )}

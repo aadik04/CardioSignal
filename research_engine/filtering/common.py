@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,10 @@ from ..core import (
 )
 
 BAND_TYPES = ("lowpass", "highpass", "bandpass", "bandstop")
+#: Rounding errors above this share of the output are reported.
+REPORTED_ROUNDING = 1e-6
+#: Above this share, rounding errors are visible in a waveform and the result is refused.
+LARGEST_ROUNDING = 1e-3
 #: Level to which the start-up transient must decay before it is considered settled (-60 dB).
 SETTLING_LEVEL = 1e-3
 
@@ -93,6 +98,46 @@ def settling_samples(sos: FloatArray) -> int:
     return math.ceil(math.log(SETTLING_LEVEL) / math.log(radius))
 
 
+def rounding_share(sos: FloatArray) -> float:
+    """Share of the output that consists of rounding errors, measured with a noise signal.
+
+    A cascade is linear, so three times the input must give three times the output. In double
+    precision the two differ by rounding errors, which are the size of those in the output itself.
+    They matter when one section amplifies what the next ones remove again, as in band-stop
+    filters of high order with a wide stopband. The frequency response does not show it.
+    """
+    x = np.random.default_rng(0).standard_normal(4096)
+    # Overflow is what this test looks for. It ends in a share that is not finite.
+    with np.errstate(over="ignore", invalid="ignore"):
+        y = sps.sosfilt(sos, x)
+        largest = float(np.max(np.abs(y)))
+        difference = float(np.max(np.abs(sps.sosfilt(sos, 3.0 * x) / 3.0 - y)))
+    if not math.isfinite(difference):
+        return math.inf
+    return difference / largest if largest > 0 else 0.0
+
+
+@lru_cache(maxsize=256)
+def _known_share(sections: bytes) -> float:
+    """The share per design. The warm-up run fills this, so processing times do not include it."""
+    return rounding_share(np.frombuffer(sections, dtype=np.float64).reshape(-1, 6).copy())
+
+
+def _check_rounding(sos: FloatArray) -> list[str]:
+    """Refuse a design whose output would be dominated by rounding, and report a reduced one."""
+    share = _known_share(np.ascontiguousarray(sos, dtype=np.float64).tobytes())
+    if share > LARGEST_ROUNDING:
+        raise NumericalInstabilityError(
+            "The filter cannot be computed in double precision: rounding errors reach "
+            f"{100 * min(share, 1.0):.2g} % of the output. Lower the order or move the cutoffs "
+            "closer together."
+        )
+    if share > REPORTED_ROUNDING:
+        return [f"Rounding errors reach about {share:.0e} of the output, because of the high "
+                "order and the wide band. A lower order is more accurate."]
+    return []
+
+
 def apply_sos(x: FloatArray, sos: FloatArray, fs: float, mode: str) -> ProcessingResult:
     """Apply a second-order-section cascade in the chosen mode.
 
@@ -105,7 +150,7 @@ def apply_sos(x: FloatArray, sos: FloatArray, fs: float, mode: str) -> Processin
       equalled its first sample, which avoids a step response at the start.
     """
     settle = settling_samples(sos)
-    warnings: list[str] = []
+    warnings = _check_rounding(sos)
     if settle >= x.size:
         warnings.append(
             f"The filter needs {settle / fs:.2f} s to settle but the segment lasts only "

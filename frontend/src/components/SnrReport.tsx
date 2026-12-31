@@ -1,5 +1,5 @@
 import type { ConditionView } from "../types/api";
-import { number } from "../utils/format";
+import { fixed, number } from "../utils/format";
 import { Facts } from "./ui";
 
 const DEFINITION = { power: "signal variance / noise variance", qrs_amplitude: "QRS amplitude, as in NSTDB" };
@@ -25,7 +25,7 @@ export function SnrReport({ condition }: { condition: ConditionView }) {
     <Facts
       items={[
         ["Target SNR", <span className="num">{check.target_db} dB</span>],
-        ["Achieved SNR", <span className="num">{check.measured_db.toFixed(4)} dB</span>],
+        ["Achieved SNR", <span className="num">{fixed(check.measured_db, 4)} dB</span>],
         ["Difference", <span className="num">{Math.abs(check.deviation_db) < 1e-6 ? "below 0.000001 dB" : `${number(check.deviation_db, 2)} dB`}</span>],
         ["Definition", `${DEFINITION[check.definition]}, ${SCOPE[check.scope]}`],
         ["Measured on", "Noisy signal minus clean signal"],

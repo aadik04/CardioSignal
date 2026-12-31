@@ -225,7 +225,12 @@ def _runs_at_least(mask_equal: np.ndarray, minimum: int) -> np.ndarray:
 
 
 def _baseline(x: FloatArray, fs: float) -> FloatArray | None:
-    """Component below 0.5 Hz, or ``None`` when the segment is too short to isolate it."""
+    """Component below 0.5 Hz, or ``None`` when it cannot be isolated.
+
+    The segment may be too short, or the sampling frequency too low to hold anything else.
+    """
+    if fs / 2 <= BASELINE_HZ:
+        return None
     sos = sps.butter(2, BASELINE_HZ, btype="lowpass", fs=fs, output="sos")
     settle = settling_samples(sos)
     if x.size <= settle:
@@ -266,6 +271,12 @@ def measure_windows(
 
     Some features compare a window with the whole ``signal``, so they need all of it.
     """
+    shortest = min(stop - start for start, stop in bounds)
+    if shortest < 2:
+        raise InvalidParameterError(
+            f"At {fs:g} Hz a window holds fewer than two samples, so nothing can be measured in "
+            "it. Use a longer window."
+        )
     difference = np.diff(signal)
     equal = difference == 0
     flat = _runs_at_least(equal, max(2, round(0.1 * fs)))

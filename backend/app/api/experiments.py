@@ -198,8 +198,8 @@ def figure(
     run_index: int,
     services: ServicesDep,
     file_format: Annotated[FigureFormat, Query(alias="format")] = "pdf",
-    start_s: float | None = None,
-    end_s: float | None = None,
+    start_s: Seconds = None,
+    end_s: Seconds = None,
 ) -> Response:
     """Publication figure of one run, drawn from full-resolution data."""
     data = services.experiments.signals(experiment_id, run_index)

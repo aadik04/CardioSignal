@@ -12,6 +12,7 @@ import { ScoreEditor, ScorePanel } from "../components/QualityScore";
 import { SegmentPicker } from "../components/SegmentPicker";
 import { Formula } from "../components/Technical";
 import { Button, ErrorNotice, Facts, IconButton, Loading, Notice, PageHeader, Panel, Select } from "../components/ui";
+import { useKeys } from "../hooks/useKeys";
 import { useRange } from "../hooks/useRange";
 import { useRequest } from "../hooks/useRequest";
 import { useWorkspace } from "../hooks/useWorkspace";
@@ -32,17 +33,18 @@ export function IndicatorNotes({ info }: { info: QualityFeatureInfo }) {
 }
 
 function RuleEditor({ rules, onChange, features }: { rules: QualityRule[]; onChange: (rules: QualityRule[]) => void; features: QualityFeatureInfo[] }) {
+  const rows = useKeys(rules.length);
   const change = (index: number, part: Partial<QualityRule>) => onChange(rules.map((rule, i) => (i === index ? { ...rule, ...part } : rule)));
   return (
     <div className="space-y-3">
       <p className="text-[13px] text-ink-2">A window is flagged if any rule applies. No thresholds are preset, because none is universally valid. They depend on the lead, device and purpose.</p>
       {rules.map((rule, index) => (
-        <div key={index} className="space-y-2 rounded border border-line bg-raised p-3">
+        <div key={rows.keys[index]} className="space-y-2 rounded border border-line bg-raised p-3">
           <div className="flex items-end gap-1">
             <div className="min-w-0 flex-1">
               <Select label={`Rule ${index + 1}: flag if`} value={rule.feature} options={features.map((item) => ({ value: item.id, label: item.name }))} onChange={(feature) => change(index, { feature })} />
             </div>
-            <IconButton label={`Remove rule ${index + 1}`} onClick={() => onChange(rules.filter((_, i) => i !== index))}>
+            <IconButton label={`Remove rule ${index + 1}`} onClick={() => (rows.remove(index), onChange(rules.filter((_, i) => i !== index)))}>
               <Trash2 size={15} aria-hidden />
             </IconButton>
           </div>
@@ -63,13 +65,14 @@ function RuleEditor({ rules, onChange, features }: { rules: QualityRule[]; onCha
 function Screening({ view, features, threshold }: { view: QualityView; features: QualityFeatureInfo[]; threshold: number }) {
   const rows = view.screening ?? [];
   const low = rows[0]?.n_low_quality ?? 0;
+  const known = view.windows.filter((window) => window.noise_free || typeof window.features.snr_db === "number").length;
   const oneSided = rows.length > 0 && rows.every((row) => row.auc === null);
   const c = view.confusion;
   return (
     <Panel title="Which indicators recognise noisy windows?" flush>
       <div className="space-y-3 px-4 pt-3 text-[13px] text-ink-2">
         <p>
-          A window counts as low quality if its true SNR is below {threshold} dB. {low} of {view.windows.length} windows do. AUC 0.5 is chance, 1 is perfect separation.
+          A window counts as low quality if its true SNR is below {threshold} dB. {low} of {known} windows do.{known < view.windows.length && ` The other ${view.windows.length - known} have no SNR, because the reference is constant there.`} AUC 0.5 is chance, 1 is perfect separation.
         </p>
         {oneSided && <Notice>All windows fall on the same side of the SNR limit, so nothing can be separated. Change the limit, or restrict the noise to part of the segment with onset and duration.</Notice>}
       </div>
@@ -186,7 +189,7 @@ export function SignalQuality() {
     return joined;
   }, [view]);
   const unit = view?.condition.unit ?? "unknown";
-  const rule = rules.find((item) => item.feature === feature);
+  const thresholds = useMemo(() => [...new Set(rules.filter((item) => item.feature === feature).map((item) => item.threshold))], [rules, feature]);
   const valued = view?.windows.some((window) => typeof window.features[feature] === "number");
 
   return (
@@ -245,7 +248,7 @@ export function SignalQuality() {
                       windows={view.windows}
                       feature={feature}
                       title={info ? `${info.name}${unitLabel(info.unit, unit) ? ` (${unitLabel(info.unit, unit)})` : ""}` : feature}
-                      threshold={rule?.threshold ?? null}
+                      thresholds={thresholds}
                       segment={view.condition.segment_s}
                       range={range}
                       onRange={setRange}

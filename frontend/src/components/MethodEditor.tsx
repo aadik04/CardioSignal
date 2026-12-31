@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useKeys } from "../hooks/useKeys";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { MethodConfig, ReferenceConfig, StepConfig } from "../types/api";
 import { clone, METHOD_PRESETS, newStep, uniqueLabel } from "../utils/defaults";
@@ -157,8 +158,9 @@ export function MethodEditor({ value, onChange, categories, taken = [] }: {
   taken?: string[];
 }) {
   const { catalogue } = useWorkspace();
+  const rows = useKeys(value.steps.length);
   const setSteps = (steps: StepConfig[]) => onChange({ ...value, steps });
-  const duplicate = taken.includes(value.label);
+  const duplicate = taken.some((label) => label.trim() === value.label.trim());
   return (
     <div className="space-y-3">
       <TextField label="Label" value={value.label} onChange={(label) => onChange({ ...value, label })} />
@@ -166,17 +168,18 @@ export function MethodEditor({ value, onChange, categories, taken = [] }: {
       <ol className="space-y-3">
         {value.steps.map((step, index) => (
           <StepEditor
-            key={index}
+            key={rows.keys[index]}
             step={step}
             index={index}
             count={value.steps.length}
             categories={categories}
             onChange={(next) => setSteps(value.steps.map((item, i) => (i === index ? next : item)))}
-            onRemove={() => setSteps(value.steps.filter((_, i) => i !== index))}
+            onRemove={() => (rows.remove(index), setSteps(value.steps.filter((_, i) => i !== index)))}
             onMove={(offset) => {
               const steps = [...value.steps];
               const [moved] = steps.splice(index, 1);
               if (moved) steps.splice(index + offset, 0, moved);
+              rows.move(index, index + offset);
               setSteps(steps);
             }}
           />
@@ -210,6 +213,7 @@ export function MethodList({ methods, onChange, maximum, categories, roles }: {
 }) {
   const { catalogue } = useWorkspace();
   const [open, setOpen] = useState(0);
+  const rows = useKeys(methods.length);
   const presets = METHOD_PRESETS.filter(
     (preset) => !categories || preset.steps.every((step) => categories.includes(catalogue?.algorithms.find((item) => item.id === step.algorithm)?.category ?? "")),
   );
@@ -219,11 +223,18 @@ export function MethodList({ methods, onChange, maximum, categories, roles }: {
     onChange([...methods, { ...clone(method), label: uniqueLabel(method.label, labels) }]);
     setOpen(methods.length);
   };
+  const remove = (index: number) => {
+    rows.remove(index);
+    // The open method stays open when one above it goes.
+    if (index < current) setOpen(current - 1);
+    else setOpen(current);
+    onChange(methods.filter((_, i) => i !== index));
+  };
   return (
     <div className="space-y-3">
       <ul className="space-y-1">
         {methods.map((method, index) => (
-          <li key={index} className={`flex items-center rounded border ${index === current ? "border-accent/60 bg-accent-soft" : "border-line"}`}>
+          <li key={rows.keys[index]} className={`flex items-center rounded border ${index === current ? "border-accent/60 bg-accent-soft" : "border-line"}`}>
             <button type="button" aria-pressed={index === current} onClick={() => setOpen(index)} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px]">
               {roles && <span aria-hidden className="h-0.5 w-4 shrink-0 rounded" style={{ background: `var(--${roles[index]})` }} />}
               <span className="truncate">{method.label || "Unnamed method"}</span>
@@ -231,7 +242,7 @@ export function MethodList({ methods, onChange, maximum, categories, roles }: {
             <IconButton label={`Duplicate ${method.label}`} disabled={methods.length >= maximum} onClick={() => add(method)}>
               <Copy size={14} aria-hidden />
             </IconButton>
-            <IconButton label={`Remove ${method.label}`} disabled={methods.length === 1} onClick={() => onChange(methods.filter((_, i) => i !== index))}>
+            <IconButton label={`Remove ${method.label}`} disabled={methods.length === 1} onClick={() => remove(index)}>
               <Trash2 size={14} aria-hidden />
             </IconButton>
           </li>
@@ -251,7 +262,7 @@ export function MethodList({ methods, onChange, maximum, categories, roles }: {
       {methods[current] && (
         <div className="border-t border-line pt-3">
           <MethodEditor
-            key={current}
+            key={rows.keys[current]}
             value={methods[current]}
             categories={categories}
             taken={labels.filter((_, index) => index !== current)}

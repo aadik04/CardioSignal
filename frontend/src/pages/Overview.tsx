@@ -89,8 +89,12 @@ function ResearchQuestion({ project }: { project: Project }) {
             )}
           </p>
           {showHistory && (
+            <ErrorNotice error={history.error} />
+          )}
+          {showHistory && !history.data && history.loading && <Loading />}
+          {showHistory && history.data && (
             <ol className="mt-2 space-y-2 border-l border-line pl-3 text-[13px]">
-              {(history.data ?? [])
+              {history.data
                 .filter((item) => item.revision !== project.revision)
                 .map((item) => (
                   <li key={item.revision}>
@@ -111,8 +115,12 @@ function ResearchQuestion({ project }: { project: Project }) {
 
 function LatestEvaluation() {
   const { experiments, catalogue } = useWorkspace();
-  const [metric, setMetric] = useState("snr_db");
+  const [wanted, setMetric] = useState<string | null>(null);
   const latest = experiments.find((item) => item.status === "completed" || item.status === "completed_with_failures");
+  // An experiment may have computed a part of the metrics only.
+  const computed = latest?.config.evaluation.metrics;
+  const metrics = (catalogue?.metrics ?? []).filter((item) => computed?.includes(item.id) ?? true);
+  const metric = [wanted, latest?.config.primary_metric, "snr_db"].find((id) => metrics.some((item) => item.id === id)) ?? metrics[0]?.id ?? "snr_db";
   const summary = useRequest(latest ? `${latest.id}-${metric}` : null, () => api.summary(latest!.id, metric, {}));
   return (
     <Panel
@@ -133,7 +141,7 @@ function LatestEvaluation() {
       ) : (
         <>
           <div className="max-w-72 px-4 pt-3 pb-2">
-            <Select label="Metric" value={metric} options={(catalogue?.metrics ?? []).map((item) => ({ value: item.id, label: item.name }))} onChange={setMetric} />
+            <Select label="Metric" value={metric} options={metrics.map((item) => ({ value: item.id, label: item.name }))} onChange={setMetric} />
           </div>
           <div className="px-4">
             <ErrorNotice error={summary.error} />
@@ -150,7 +158,9 @@ export function Overview() {
   if (!project || !catalogue) return <Loading />;
   const synthetic = recordings.filter((item) => item.origin === "synthetic").length;
   const dataset = recording && (catalogue.datasets.find((item) => item.id === recording.dataset)?.name ?? recording.dataset);
-  const categories = [...new Set(catalogue.algorithms.map((item) => item.category))];
+  // Superseded algorithms only serve the repetition of old experiments.
+  const algorithms = catalogue.algorithms.filter((item) => item.superseded_by.length === 0);
+  const categories = [...new Set(algorithms.map((item) => item.category))];
   return (
     <>
       <PageHeader title={project.name} lead={project.description} actions={<AddRecordingButton variant={recordings.length === 0 ? "primary" : "secondary"} />} />
@@ -214,12 +224,12 @@ export function Overview() {
               ]}
             />
           </Panel>
-          <Panel title={`${catalogue.algorithms.length} algorithms`} aside={<Link to="/documentation/reference" className="text-accent hover:underline">Reference</Link>}>
+          <Panel title={`${algorithms.length} algorithms`} aside={<Link to="/documentation/reference" className="text-accent hover:underline">Reference</Link>}>
             <ul className="space-y-2.5 text-[13px]">
               {categories.map((category) => (
                 <li key={category}>
                   <h3 className="text-xs text-ink-3">{category}</h3>
-                  <p>{catalogue.algorithms.filter((item) => item.category === category).map((item) => item.name).join(", ")}</p>
+                  <p>{algorithms.filter((item) => item.category === category).map((item) => item.name).join(", ")}</p>
                 </li>
               ))}
             </ul>

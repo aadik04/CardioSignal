@@ -286,7 +286,7 @@ The control. A method that does not beat it on a metric has made the signal wors
 | FIR | `firwin`, `oaconvolve` |
 | Wavelets | PyWavelets `wavedec`, `threshold`, `waverec` |
 
-Digital designs use the bilinear transform with the cutoff corrected for its frequency warping. Cutoffs at or above the Nyquist frequency, unstable designs, odd FIR orders and too deep wavelet levels are refused with an explanation. The component *Chebyshev, elliptic and Bessel filters (combined)* of earlier versions remains only so that old experiments can be repeated.
+Digital designs use the bilinear transform with the cutoff corrected for its frequency warping. Cutoffs at or above the Nyquist frequency, unstable designs, odd FIR orders and too deep wavelet levels are refused with an explanation. A stable design can still be impossible to compute: in band-stop filters of high order with a wide stopband, one section amplifies what the next ones remove, and rounding errors remain. This is measured for every design with a noise signal. Rounding errors above $10^{-6}$ of the output give a warning, above $10^{-3}$ the design is refused. The component *Chebyshev, elliptic and Bessel filters (combined)* of earlier versions remains only so that old experiments can be repeated.
 
 ## References
 

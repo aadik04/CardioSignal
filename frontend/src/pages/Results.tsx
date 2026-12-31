@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { SummaryChart } from "../charts/SummaryChart";
-import { ExperimentStatus, isActive } from "../components/ExperimentStatus";
+import { ExperimentStatus, isActive, unusualStatus } from "../components/ExperimentStatus";
 import { ComparisonTable } from "../components/ComparisonTable";
 import { MetricChoice } from "../components/MetricChoice";
 import { MetricExplanation } from "../components/MetricTable";
@@ -233,9 +233,14 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
     const { channel, start_s, end_s } = run.selection;
     return `${recording?.name ?? run.recording_id}, ${recording?.channels[channel]?.name ?? `channel ${channel}`}, ${seconds(start_s)} to ${end_s === null ? "end" : seconds(end_s)}`;
   };
-  const signals = [...new Map(runs.map((run) => [describe(run), run])).keys()];
-  const [signal, setSignal] = useState(signals[0] ?? "");
-  const ofSignal = runs.filter((run) => describe(run) === signal);
+  // Recordings can share a name, so the selection itself tells the signals apart.
+  const identity = (run: Run) => JSON.stringify(run.selection);
+  const signals = [...new Map(runs.map((run) => [identity(run), describe(run)]))].map(([value, label], index, all) => {
+    const place = all.slice(0, index).filter(([, other]) => other === label).length;
+    return { value, label: place > 0 ? `${label} (${place + 1})` : label };
+  });
+  const [signal, setSignal] = useState(signals[0]?.value ?? "");
+  const ofSignal = runs.filter((run) => identity(run) === signal);
   const conditions = [...new Set(ofSignal.map((run) => run.noise_label))];
   const [wanted, setCondition] = useState(conditions[0] ?? "");
   const condition = conditions.includes(wanted) ? wanted : (conditions[0] ?? "");
@@ -250,6 +255,8 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
   const [range, setRange] = useRange(`${signal}`);
   const [tab, setTab] = useState<ResultTab>("waveforms");
   const [format, setFormat] = useState<FigureFormat>("pdf");
+  // The figure needs a second of signal at least.
+  const drawn = range && range[1] - range[0] >= 1 ? range : null;
   const view = { start_s: range?.[0] ?? null, end_s: range?.[1] ?? null, spectrograms: tab === "spectrograms" };
   const comparison = useRequest(first && methods.length > 0 ? JSON.stringify([experiment.id, first.index, methods, view]) : null, (abort) => api.comparison(experiment.id, first!.index, methods, view, abort), 150);
 
@@ -258,7 +265,7 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
       <Panel>
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-3">
-            <Select label="Signal" value={signal} options={signals.map((value) => ({ value, label: value }))} onChange={setSignal} />
+            <Select label="Signal" value={signal} options={signals} onChange={setSignal} />
             <Select label="Noise condition" value={condition} options={conditions.map((value) => ({ value, label: value }))} onChange={setCondition} />
             <Select label="Seed" value={String(seed)} options={seeds.map((value) => ({ value: String(value), label: String(value) }))} onChange={(value) => setSeed(Number(value))} />
           </div>
@@ -291,7 +298,7 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
               <span className="min-w-52 flex-1">{run.method}</span>
               {run.status === "completed" ? (
                 <>
-                  <DownloadLink href={api.figureUrl(experiment.id, run.index, format, { start_s: range?.[0], end_s: range?.[1] })}>Figure, {range ? "visible interval" : "whole segment"}</DownloadLink>
+                  <DownloadLink href={api.figureUrl(experiment.id, run.index, format, { start_s: drawn?.[0], end_s: drawn?.[1] })}>Figure, {drawn ? "visible interval" : "whole segment"}</DownloadLink>
                   <DownloadLink href={api.signalsUrl(experiment.id, run.index)}>Signals as NPZ</DownloadLink>
                 </>
               ) : (
@@ -300,7 +307,7 @@ function Signals({ experiment, runs }: { experiment: Experiment; runs: Run[] }) 
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-ink-3">Figures are drawn from all samples. An interval must last at least one second.</p>
+        <p className="mt-3 text-xs text-ink-3">Figures are drawn from all samples.{range && !drawn && " The visible interval is shorter than one second, so they show the whole segment."}</p>
       </Panel>
     </div>
   );
@@ -532,7 +539,7 @@ export function Results() {
             <Select
               label="Experiment"
               value={experiment?.id ?? ""}
-              options={[...(experiment ? [] : [{ value: "", label: "Choose an experiment" }]), ...experiments.map((item) => ({ value: item.id, label: `${item.name}, ${dateTime(item.created_at)}${item.parent_id ? ", repetition" : ""}` }))]}
+              options={[...(experiment ? [] : [{ value: "", label: "Choose an experiment" }]), ...experiments.map((item) => ({ value: item.id, label: [item.name, dateTime(item.created_at), item.parent_id && "repetition", unusualStatus(item)].filter(Boolean).join(", ") }))]}
               onChange={(value) => void navigate(`/results/${value}`)}
             />
           </div>

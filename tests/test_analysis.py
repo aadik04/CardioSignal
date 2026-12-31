@@ -13,7 +13,7 @@ from research_engine.experiments import (
     summary_rows,
 )
 from research_engine.experiments.design import ContainedNoise
-from research_engine.visualization import summary_figure
+from research_engine.visualization import summary_figure, summary_figures
 
 A = {"label": "A", "steps": [{"algorithm": "identity"}]}
 B = {"label": "B", "steps": [{"algorithm": "butterworth"}]}
@@ -269,3 +269,27 @@ def test_misleading_figures_are_refused(study):
             summary_figure(single, kind)
     with pytest.raises(InvalidParameterError, match="no values"):
         summary_figure(one(*study, "processing_time_ms", conditions=["none"]), "points")
+
+
+@pytest.mark.parametrize("letter", ["m", "a"])
+@pytest.mark.parametrize("panels", [1, 4])
+@pytest.mark.filterwarnings("error::UserWarning")  # Matplotlib only warns if nothing fits.
+def test_long_method_names_do_not_squeeze_the_panels(letter, panels):
+    def size(name):
+        labels = [f"n{i}" for i in range(panels)]
+        design = config("x", "y", conditions=[noise(label, 5, "emg") for label in labels], methods=[
+            {"label": label, "steps": [{"algorithm": "identity"}]} for label in ("A", name)])
+        records = [run(recording, 1, method, value, label=label) for label in labels
+                   for recording in "xy" for method, value in (("A", 1.0), (name, 2.0))]
+        result = one(records, design, {name: about(name) for name in "xy"})
+        figure, axes = summary_figures._per_condition(
+            result, result.conditions, ["A", name], "points")
+        for axis in axes:
+            summary_figures.style(axis)
+        figure.draw_without_rendering()
+        box = axes[0].get_position()
+        return box.width * figure.get_figwidth(), box.height * figure.get_figheight()
+
+    usual, (width, height) = size("a name of usual length"), size(letter * 100)
+    assert width > 1
+    assert height > 0.75 * usual[1]

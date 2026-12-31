@@ -102,14 +102,22 @@ export const METHOD_PRESETS: MethodConfig[] = [
   { label: "Same steps everywhere (control)", steps: [{ algorithm: "quality_aware", parameters: { decision: "always" } }] },
 ];
 
-/** Add a number to a label that is already taken. */
-export function uniqueLabel(label: string, taken: string[]): string {
+/** Add a number to a label that is already taken, within the `most` characters that are allowed. */
+export function uniqueLabel(label: string, taken: string[], most = 120): string {
   if (!taken.includes(label)) return label;
-  let index = 2;
-  while (taken.includes(`${label} (${index})`)) index += 1;
-  return `${label} (${index})`;
+  for (let index = 2; ; index += 1) {
+    const ending = ` (${index})`;
+    const next = label.slice(0, most - ending.length).trimEnd() + ending;
+    if (!taken.includes(next)) return next;
+  }
 }
 
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Methods that can be sent to the backend: labels must be present and distinct. */
+export function validLabels(methods: MethodConfig[]): boolean {
+  const labels = methods.map((method) => method.label.trim());
+  return labels.every(Boolean) && new Set(labels).size === labels.length;
 }

@@ -135,6 +135,24 @@ def sampling_frequency_from_time(values: np.ndarray, scale: float = 1.0) -> Samp
     return SamplingEstimate(1.0 / interval, resolution, resolution / span)
 
 
+def _empty_line(text: str, rows: list[tuple[int, str]]) -> int | None:
+    """Number of the first empty line between the data ``rows``, or ``None``."""
+    lines = text.splitlines()
+    return next((number for number in range(rows[0][0], rows[-1][0])
+                 if not lines[number - 1].strip()), None)
+
+
+def _decimal_comma_remark(header: bool, delimiter: str, frame: pd.DataFrame) -> list[str]:
+    """``0,123`` without a header reads as two channels of whole numbers. Say so."""
+    if header or delimiter != "," or frame.shape[1] != 2:
+        return []
+    whole = frame.apply(lambda column: column.str.strip().str.fullmatch(r"[+-]?\d+")).to_numpy()
+    if not whole.all():
+        return []
+    return ["The file was read as two channels of whole numbers. If the comma is the decimal sign, "
+            "this is wrong: use a point instead and import the file again."]
+
+
 def _history(text: str) -> dict[str, Any]:
     """The processing history of an exported file. Damaged text still marks it as processed."""
     try:
@@ -175,7 +193,9 @@ def load_csv(
     if origin is None:
         origin = "synthetic" if _SYNTHETIC_MARK.search(text) else "measured"
     comments = [line.strip() for line in text.splitlines() if line.startswith("#")]
-    lines = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    numbered = [(number, line) for number, line in enumerate(text.splitlines(), start=1)
+                if line.strip() and not line.startswith("#")]
+    lines = [line for _, line in numbered]
     if not lines:
         raise DataImportError("The file has fewer than two data rows.")
     try:
@@ -196,9 +216,16 @@ def load_csv(
             raise DataImportError(
                 f"Data row {offset + 1} has {count(found, 'column')} but {width} were expected."
             )
-    frame = pd.read_csv(
-        io.StringIO("\n".join(body)), header=None, sep=delimiter, dtype=str, keep_default_na=False
-    )
+    try:
+        frame = pd.read_csv(io.StringIO("\n".join(body)), header=None, sep=delimiter, dtype=str,
+                            keep_default_na=False)
+    except pd.errors.ParserError:
+        frame = None
+    if frame is None or frame.shape != (len(body), width):
+        raise DataImportError(
+            "The table cannot be read, because a quotation mark is not closed on its line. Remove "
+            "the quotation marks from the data rows."
+        )
     columns: list[np.ndarray] = []
     for index in range(width):
         cells = frame[index].str.strip()
@@ -263,6 +290,12 @@ def load_csv(
             "fs_from_time_stamps_hz": derived,
             "fs_relative_uncertainty": estimate.relative_uncertainty,
         }
+    elif (empty := _empty_line(text, numbered[-len(body) :])) is not None:
+        # With a time column the time stamps reveal a missing sample. Here nothing would.
+        raise DataImportError(
+            f"Line {empty} is empty. It may stand for a missing sample, and leaving it out would "
+            "shift everything after it. Write NaN in that line, or delete it if nothing is missing."
+        )
     elif fs is None:
         raise SamplingError(
             "The file has no recognised time column, so the sampling frequency must be entered."
@@ -326,5 +359,6 @@ def load_csv(
         provenance=(provenance,),
         ground_truth=truth,
         start_time_s=start_time_s,
-        warnings=signal_warnings(signals, fs, names),
+        warnings=(*_decimal_comma_remark(has_header, delimiter, frame),
+                  *signal_warnings(signals, fs, names)),
     )

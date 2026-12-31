@@ -15,7 +15,14 @@ from typing import Any
 import numpy as np
 
 from research_engine.core import Annotations, DataImportError, GroundTruth, Recording, count
-from research_engine.data import generate_ecg, is_safe_name, list_records, load_csv, load_wfdb
+from research_engine.data import (
+    generate_ecg,
+    is_safe_name,
+    list_records,
+    load_csv,
+    load_wfdb,
+    record_files,
+)
 from research_engine.evaluation import EvaluationConfig
 from research_engine.experiments import (
     MethodConfig,
@@ -87,12 +94,11 @@ class RecordingService:
             records = list_records(directory)
             if not records:
                 raise DataImportError("No WFDB header (.hea) is among the files.")
-            loaded = [load_wfdb(directory, record, annotator=annotator) for record in records]
-        return [
-            self._save(recording, {name: content for name, content in files.items()
-                                   if name.rsplit(".", 1)[0] == recording.name})
-            for recording in loaded
-        ]
+            loaded = [(load_wfdb(directory, record, annotator=annotator),
+                       [path.name for path in record_files(directory, record)])
+                      for record in records]
+        return [self._save(recording, {name: files[name] for name in names})
+                for recording, names in loaded]
 
     def list_directory(self, directory: str) -> list[str]:
         return list_records(_directory(directory))
@@ -105,7 +111,7 @@ class RecordingService:
         recording = load_wfdb(folder, record, annotator=annotator)
         sources = [
             {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-            for path in sorted(folder.glob(f"{record}.*")) if path.is_file()
+            for path in record_files(folder, record)
         ]
         return self._save(recording, {}, sources=sources, dataset=dataset)
 

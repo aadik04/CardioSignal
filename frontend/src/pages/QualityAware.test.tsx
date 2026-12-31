@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import Plotly from "plotly.js-dist-min";
+import { describe, expect, it, vi } from "vitest";
 import { catalogue, condition, fakeBackend, recording, trace, type Call } from "../test/backend";
 import { renderApp } from "../test/render";
 import type { Catalogue, CompletedMethod, DecisionRecord, QualityFeatureInfo, QualityView } from "../types/api";
@@ -72,6 +73,19 @@ describe("Quality-aware strategy", () => {
     expect(within(second!).getByText("notch")).toBeInTheDocument();
   });
 
+  it("shows the decisions of a saved recording as a table", async () => {
+    const processing = {
+      method: { label: "Quality-aware strategy", steps: [] }, processing_class: "offline_block", steps: METHOD.steps, selection: { recording_id: "a", channel: 0, start_s: 0, end_s: 30 }, noise: null, seed: null,
+      source_recording_id: "a", source_name: "A", warnings: [], environment: {}, engine_version: "0.7.0",
+      evaluation: { reference_kind: "none", window_s: [1, 29], input_metrics: {}, output_metrics: {}, unavailable: {} },
+    };
+    fakeBackend({ "GET /recordings": [recording("p", { is_processed: true, metadata: { processing } })], "GET /catalogue": full });
+    renderApp("/signals");
+    await userEvent.click(await screen.findByText("Step 1: Quality-aware strategy"));
+    expect(screen.getByText("30 dB > 16 dB", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText("decisions")).not.toBeInTheDocument();
+  });
+
   it("does not repeat the decisions in the list of diagnostics", async () => {
     fakeBackend({ ...base, "POST /analysis/preview": { condition: condition(), methods: [METHOD] } });
     renderApp("/adaptive");
@@ -113,6 +127,20 @@ describe("Signal quality", () => {
     expect(screen.getByText("Low-pass at 0.5 Hz")).toBeInTheDocument();
   });
 
+  it("draws the limit of every rule for the indicator", async () => {
+    fakeBackend({ ...base, "POST /analysis/quality": answer });
+    renderApp("/quality");
+    await screen.findByText("high_frequency_ratio detects drift");
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    for (const [index, value] of ["0.2", "0.6"].entries())
+      fireEvent.change(screen.getAllByLabelText(/^Threshold/)[index]!, { target: { value } });
+    await waitFor(() => {
+      const drawn = vi.mocked(Plotly.react).mock.lastCall![2]!.shapes!.map((shape) => shape.y0);
+      expect(drawn).toEqual([0.2, 0.6]);
+    });
+  });
+
   it("offers a score with visible components and a warning", async () => {
     const calls = fakeBackend({ ...base, "POST /analysis/quality": answer });
     renderApp("/quality");
@@ -125,5 +153,23 @@ describe("Signal quality", () => {
     expect(screen.getByText(/^0\.75/)).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Combine by"), "lowest");
     await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ score: { combine: "lowest" } }));
+  });
+
+  it("highlights every component that shares the lowest quality, on a scale from 0 to 1", async () => {
+    const tied = (call: Call): QualityView => {
+      const view = answer(call);
+      const qualities = { baseline_ratio: 0, broadband_ratio: 0 };
+      return { ...view, windows: view.windows.map((window) => ({ ...window, score: { value: 0, qualities, weakest: "baseline_ratio", missing: [] } })) };
+    };
+    fakeBackend({ ...base, "POST /analysis/quality": tied });
+    renderApp("/quality");
+    await userEvent.click(await screen.findByLabelText("Compute a combined score"));
+    const panel = (await screen.findByRole("heading", { name: "Combined score", level: 2 })).closest("section")!;
+    expect(panel).toBeInTheDocument();
+    await screen.findByText(/not a validated quality index/);
+    const row = within(screen.getByText("The weakest are highlighted.", { exact: false }).closest("section")!).getAllByRole("row")[1]!;
+    expect(within(row).getAllByRole("cell").slice(2).map((cell) => cell.className.includes("text-warn"))).toEqual([true, true]);
+    const score = vi.mocked(Plotly.react).mock.calls.filter(([, , layout]) => JSON.stringify(layout?.yaxis?.title).includes("Score")).at(-1)!;
+    expect(score[2]!.yaxis!.range).toEqual([-0.05, 1.05]);
   });
 });

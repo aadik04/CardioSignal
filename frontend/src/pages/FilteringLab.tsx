@@ -13,16 +13,10 @@ import { SegmentPicker } from "../components/SegmentPicker";
 import { Details, ErrorNotice, Loading, Notice, PageHeader, Panel } from "../components/ui";
 import { usePreview } from "../hooks/usePreview";
 import { useWorkspace } from "../hooks/useWorkspace";
-import type { MethodConfig } from "../types/api";
+import { validLabels } from "../utils/defaults";
 
 /** The preview endpoint accepts six methods; experiments may have more. */
 export const MAX_PREVIEW = 6;
-
-/** Methods that can be sent to the backend: labels must be present and distinct. */
-export function validLabels(methods: MethodConfig[]): boolean {
-  const labels = methods.map((method) => method.label.trim());
-  return labels.every(Boolean) && new Set(labels).size === labels.length;
-}
 
 export function FilteringLab() {
   const { recording, methods, setMethods, noise, noiseEnabled } = useWorkspace();
@@ -76,7 +70,7 @@ export function FilteringLab() {
           ) : (
             preview.loading && <Loading>Applying methods</Loading>
           )}
-          <FilterResponse methods={shown} roles={roleList} fs={recording.fs} />
+          <FilterResponse methods={shown} roles={roleList} fs={recording.fs} ready={valid} />
         </LabLayout>
       )}
     </>

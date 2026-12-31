@@ -76,6 +76,7 @@ _ECG_DOMINATED_HZ = 15.0
 class WaveletDenoising(Algorithm):
     id = "wavelet"
     name = "Wavelet denoising"
+    version = "1.0.1"
     category = "Wavelet"
     parameters = (
         ParameterSpec("wavelet", "Wavelet", "choice", "sym8",
@@ -173,6 +174,10 @@ class WaveletDenoising(Algorithm):
                 # The garrote divides by the coefficient; exact zeros stay zero.
                 with np.errstate(divide="ignore", invalid="ignore"):
                     shrunk = pywt.threshold(detail, threshold, mode=params["shrinkage"])
+                # PyWavelets keeps a coefficient that equals the threshold in hard mode. SURE and
+                # BayesShrink take the threshold from a coefficient, so this happens: a level that
+                # BayesShrink wants to remove would keep its largest one.
+                shrunk = np.where(np.abs(detail) <= threshold, 0.0, shrunk)
                 coefficients[index] = np.where(detail == 0, 0.0, shrunk)
             thresholds.append(float(threshold))
             kept.append(float(np.count_nonzero(coefficients[index]) / detail.size))

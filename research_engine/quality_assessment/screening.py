@@ -42,17 +42,18 @@ class FeatureScreening:
     spearman_with_snr: float | None
 
 
-def _true_snr(window: QualityWindow) -> float:
-    """Known SNR of a window; infinite where no noise was added."""
-    if window.noise_free:
-        return math.inf
-    snr = window.features["snr_db"]
-    if snr is None:
+def _true_snr(windows: Sequence[QualityWindow]) -> list[float | None]:
+    """Known SNR of every window; infinite where no noise was added.
+
+    It is ``None`` where the reference is constant and has no power. Such windows are left out.
+    """
+    known = [math.inf if window.noise_free else window.features["snr_db"] for window in windows]
+    if all(snr is None for snr in known):
         raise InvalidParameterError(
             "This analysis needs the true SNR of every window, hence a clean reference. Use a "
             "synthetic signal or a controlled experiment with added noise."
         )
-    return snr
+    return known
 
 
 def screen_features(
@@ -76,9 +77,11 @@ def screen_score(
 def _screen(
     name: str, raw: Sequence[float | None], windows: list[QualityWindow], snr_threshold_db: float
 ) -> FeatureScreening:
-    snr = np.array([_true_snr(window) for window in windows], dtype=np.float64)
+    known = _true_snr(windows)
+    snr = np.array([np.nan if value is None else value for value in known], dtype=np.float64)
     low = snr < snr_threshold_db
-    valid = np.array([value is not None for value in raw])
+    valid = np.array([value is not None and truth is not None
+                      for value, truth in zip(raw, known, strict=True)])
     values = np.array([np.nan if value is None else value for value in raw], dtype=np.float64)
     v, labels, s = values[valid], low[valid], snr[valid]
     auc = direction = rho = None
@@ -95,11 +98,14 @@ def _screen(
 def confusion(
     windows: list[QualityWindow], flags: list[bool | None], snr_threshold_db: float
 ) -> dict[str, Any]:
-    """Agreement between rule-based flags and the SNR label. Undecided windows are counted."""
+    """Agreement between rule-based flags and the SNR label. Undecided windows are counted.
+
+    A window whose true SNR is undefined has no label, so it counts as undecided too.
+    """
     table = {"true_flag": 0, "false_flag": 0, "missed": 0, "correct_pass": 0, "undecided": 0}
-    for window, flag in zip(windows, flags, strict=True):
-        low = _true_snr(window) < snr_threshold_db
-        if flag is None:
+    for snr, flag in zip(_true_snr(windows), flags, strict=True):
+        low = snr is not None and snr < snr_threshold_db
+        if flag is None or snr is None:
             table["undecided"] += 1
         elif flag:
             table["true_flag" if low else "false_flag"] += 1

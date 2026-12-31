@@ -45,4 +45,14 @@ describe("Signal Explorer", () => {
     expect(await screen.findByText("Channel ECG is constant.")).toBeInTheDocument();
     expect(screen.getByText(/^5 s in the source/)).toBeInTheDocument();
   });
+
+  it("lets a deleted paired recording be unset", async () => {
+    localStorage.setItem("cardiosignal.selection", JSON.stringify({ recording_id: "a", channel: 0, start_s: 0, end_s: 30, paired_reference_id: "gone" }));
+    fakeBackend({ "GET /recordings": [recording("a", { origin: "measured" })], "GET /recordings/a/signal": view });
+    renderApp("/signals");
+    const select = await screen.findByLabelText(/^Paired clean recording/);
+    expect(select).toHaveDisplayValue("Recording no longer available");
+    await userEvent.selectOptions(select, "None");
+    await waitFor(() => expect(screen.queryByLabelText(/^Paired clean recording/)).not.toBeInTheDocument());
+  });
 });

@@ -74,8 +74,10 @@ def examine_reference(
     findings: list[str] = []
     related, peak, peak_hz, chance = _relation(primary, reference, fs)
     if related is None:
-        findings.append(f"The segment is too short to test the relation between reference and "
-                        f"input. That needs at least {3 * COHERENCE_SEGMENT_S:g} s.")
+        findings.append(
+            "The relation between reference and input cannot be tested. That needs at least "
+            f"{3 * COHERENCE_SEGMENT_S:g} s in which both signals vary at some frequency from "
+            "0.5 Hz upwards.")
     elif related:
         findings.append(f"Related to the input: coherence {peak:.2f} at {peak_hz:.1f} Hz, where "
                         f"chance allows {chance:.2f}.")
@@ -106,13 +108,15 @@ def _relation(
     count = 1 + (x.size - size) // (size - size // 2) if x.size >= size else 0
     if count < 5:
         return None, None, None, None
-    f, cxy = sps.coherence(x, u, fs, window="hann", nperseg=size, noverlap=size // 2)
+    # Undefined where a signal has no power at all. Those frequencies are left out below.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f, cxy = sps.coherence(x, u, fs, window="hann", nperseg=size, noverlap=size // 2)
     # Half-overlapping Hann segments share 1/36 of their information.
     independent = count / (1 + (count - 1) / count / 18)
     # The first bins mostly show leakage from the slow drift that both signals may have.
     usable = (f >= 0.5) & np.isfinite(cxy)
     if not usable.any():
-        return False, None, None, None
+        return None, None, None, None
     chance = 1 - (FALSE_RELATION_PROBABILITY / usable.sum()) ** (1 / (independent - 1))
     best = int(np.argmax(np.where(usable, cxy, -1.0)))
     peak = float(cxy[best])
@@ -123,11 +127,14 @@ def _beat_share(x: FloatArray, u: FloatArray, fs: float) -> tuple[float | None, 
     low, high = BEAT_BAND_HZ
     if high >= 0.45 * fs:
         return None, 0, "The sampling frequency is too low to look for heartbeats."
+    before, after = round(0.1 * fs), round(0.15 * fs)
+    if u.size <= 27:  # the padding of the filter below
+        return None, 0, ("The segment is too short to test whether the reference contains the "
+                         "ECG.")
     sos = sps.butter(2, (low, high), btype="bandpass", fs=fs, output="sos")
     band = sps.sosfiltfilt(sos, u)
     if float(np.var(band)) < SMALLEST_BAND_SHARE * float(np.var(u)):
         return 0.0, 0, ""
-    before, after = round(0.1 * fs), round(0.15 * fs)
     beats = detect_qrs(x, fs)
     beats = beats[(beats >= before) & (beats + after < u.size)]
     if beats.size < MINIMUM_BEATS:

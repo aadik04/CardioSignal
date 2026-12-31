@@ -31,6 +31,7 @@ describe("design notation", () => {
     ["6, 6", [6]],
     ["abc", null],
     ["200", null],
+    ["0x10", null],
     ["", null],
   ])("reads SNR levels %j", (text, expected) => expect(parseLevels(text)).toEqual(expected));
 
@@ -97,6 +98,24 @@ it("reports whether a repetition gave identical results", async () => {
   expect(text).toHaveTextContent("1.00e-9");
   await waitFor(() => expect(screen.getByText(/numpy 2\.5\.0 to 2\.6\.0/)).toBeInTheDocument());
   expect(within(text).getByRole("link")).toHaveAttribute("href", "/results/exp_1");
+});
+
+it.each([
+  [0, 0, /Nothing can be compared/, /bit-identical/],
+  [3, 3, /3 of 3 runs are bit-identical/, /difference/],
+])("does not count missing runs as different (%i compared)", async (compared_runs, identical_runs, expected, absent) => {
+  fakeBackend({
+    "GET /recordings": [recording("a")],
+    "GET /experiments": [experiment("exp_2", {}, { parent_id: "exp_1" }), experiment("exp_1", {}, { status: "cancelled" })],
+    "GET /experiments/exp_2/verification": {
+      original_id: "exp_1", compared_runs, expected_runs: 96, identical_runs, mismatched_runs: [],
+      largest_relative_metric_difference: 0, environment_changes: {}, complete: false,
+    },
+  });
+  renderApp("/experiments");
+  const text = await screen.findByText(expected);
+  expect(text).not.toHaveTextContent(absent);
+  if (compared_runs > 0) expect(text).toHaveTextContent("93 of 96 runs exist in one of the two only.");
 });
 
 describe("saved designs", () => {

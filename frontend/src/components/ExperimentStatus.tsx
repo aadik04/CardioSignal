@@ -11,6 +11,9 @@ const STATUS: Record<Experiment["status"], { label: string; tone: "neutral" | "a
   interrupted: { label: "Interrupted", tone: "warning" },
 };
 
+/** The state in words, for places without room for a tag. Nothing for the usual one. */
+export const unusualStatus = ({ status }: Experiment) => (status === "completed" ? null : STATUS[status].label.toLowerCase());
+
 export function ExperimentStatus({ experiment }: { experiment: Experiment }) {
   const { label, tone } = STATUS[experiment.status];
   return (

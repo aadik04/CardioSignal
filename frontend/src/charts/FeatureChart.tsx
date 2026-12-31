@@ -6,11 +6,14 @@ import { Plot, type Range } from "./Plot";
 import { axis, baseLayout, colour } from "./theme";
 
 /** One indicator per time window. Each bar spans its window; windows may overlap. */
-export function FeatureChart({ windows, feature, title, threshold, segment, range, onRange, loading }: {
+export function FeatureChart({ windows, feature, title, thresholds, limits, segment, range, onRange, loading }: {
   windows: QualityView["windows"];
   feature: string;
   title: string;
-  threshold: number | null;
+  /** Limits of the rules for this indicator. */
+  thresholds: number[];
+  /** Fixed ends of the vertical axis, for a quantity with a known range. */
+  limits?: Range;
   segment: Range;
   range: Range | null;
   onRange: (range: Range | null) => void;
@@ -40,14 +43,11 @@ export function FeatureChart({ windows, feature, title, threshold, segment, rang
       showlegend: anyFlag,
       margin: { l: 64, r: 16, t: anyFlag ? 34 : 12, b: 44 },
       xaxis: { ...axis("Time (s)"), range: [from, to], minallowed: low, maxallowed: high },
-      yaxis: { ...axis(title), fixedrange: true, nticks: 6 },
-      shapes:
-        threshold === null
-          ? []
-          : [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: threshold, y1: threshold, line: { color: colour("ink-2"), width: 1, dash: "dash" }, label: { text: "Rule threshold", textposition: "end", font: { size: 11, color: colour("ink-2") } } }],
+      yaxis: { ...axis(title), fixedrange: true, nticks: 6, ...(limits && { range: limits }) },
+      shapes: thresholds.map((threshold) => ({ type: "line", xref: "paper", x0: 0, x1: 1, y0: threshold, y1: threshold, line: { color: colour("ink-2"), width: 1, dash: "dash" }, label: { text: "Rule threshold", textposition: "end", font: { size: 11, color: colour("ink-2") } } })),
     };
     return { data: anyFlag ? [series(false), series(true)] : [series(false)], layout };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windows, feature, title, threshold, low, high, from, to, theme]);
+  }, [windows, feature, title, thresholds, limits, low, high, from, to, theme]);
   return <Plot data={data} layout={layout} height={250} loading={loading} onRange={onRange} label={`${title} per window`} />;
 }

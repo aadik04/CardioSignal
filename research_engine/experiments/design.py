@@ -68,7 +68,12 @@ def resolve_design(config: ExperimentConfig) -> ExperimentConfig:
                 raise type(error)(f"{noise.label}: {error}") from None
             parts.append(part.model_copy(update={"parameters": resolved}))
         conditions.append(noise.model_copy(update={"components": parts}))
-    return config.model_copy(update={"methods": methods, "noise_conditions": conditions})
+    evaluation = config.evaluation
+    if evaluation.metrics is not None:  # a metric named twice would fill two equal columns
+        evaluation = evaluation.model_copy(
+            update={"metrics": list(dict.fromkeys(evaluation.metrics))})
+    return config.model_copy(update={"methods": methods, "noise_conditions": conditions,
+                                     "evaluation": evaluation})
 
 
 # Facts about recordings
@@ -300,6 +305,24 @@ def _sampling(config: ExperimentConfig, facts: Mapping[str, RecordingFacts]) -> 
                "statistics.")
         for names in groups.values() if len(set(names)) > 1
     ]
+    counted: dict[str, dict[str, str]] = {}
+    for selection in config.recordings:
+        item = facts[selection.recording_id]
+        counted.setdefault(item.source, {}).setdefault(source_of(selection, item), item.name)
+    remarks += [
+        Remark("caution", f"{_names(list(names.values()))}: signals of the same person or "
+               f"recording count as {len(names)} independent sources, because different sources "
+               "were stated for them. This makes the sample look larger than it is.")
+        for names in counted.values() if len(names) > 1
+    ]
+    if config.noise_conditions:
+        noisy = [facts[item.recording_id].name for item in config.recordings
+                 if facts[item.recording_id].noise is not None
+                 and not facts[item.recording_id].has_ground_truth]
+        if noisy:
+            remarks.append(Remark("caution", f"{_names(noisy)} already contain added noise. It "
+                                  "would count as part of the clean reference. Choose the original "
+                                  "recording instead."))
     unmarked = [facts[item.recording_id].name for item in config.recordings
                 if facts[item.recording_id].dataset is None and item.source is None
                 and original_record("nstdb", facts[item.recording_id].name)]

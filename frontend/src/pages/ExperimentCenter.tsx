@@ -10,16 +10,16 @@ import { MethodList } from "../components/MethodEditor";
 import { MetricChoice } from "../components/MetricChoice";
 import { NoRecording } from "../components/NoRecording";
 import { describeNoise } from "../components/NoiseSummary";
-import { NumberField } from "../components/NumberField";
+import { DECIMAL, NumberField } from "../components/NumberField";
 import { Button, Checkbox, Details, Empty, ErrorNotice, Field, IconButton, Loading, Notice, PageHeader, Panel, Select, TextField } from "../components/ui";
+import { useKeys } from "../hooks/useKeys";
 import { useAction, useRequest } from "../hooks/useRequest";
 import { useStoredState } from "../hooks/useStoredState";
 import { initialSelection, useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
 import type { Experiment, ExperimentConfig, NoiseConfig, Selection } from "../types/api";
-import { clone, uniqueLabel } from "../utils/defaults";
+import { clone, uniqueLabel, validLabels } from "../utils/defaults";
 import { dateTime, number, seconds } from "../utils/format";
-import { validLabels } from "./FilteringLab";
 
 interface Draft {
   name: string;
@@ -46,7 +46,7 @@ const MAX_SEEDS = 500;
 /** Read "24, 12, 0 -6" as numbers, or return `null` if any part is not one. */
 export function parseLevels(text: string): number[] | null {
   const parts = text.split(/[\s,;]+/).filter(Boolean);
-  const values = parts.map(Number);
+  const values = parts.map((part) => (DECIMAL.test(part) ? Number(part) : Number.NaN));
   return parts.length > 0 && values.every((value) => Number.isFinite(value) && value >= -60 && value <= 120) ? [...new Set(values)] : null;
 }
 
@@ -88,16 +88,17 @@ const sameSegment = (a: Selection, b: Selection) => a.recording_id === b.recordi
 function RecordingRows({ draft, change }: { draft: Draft; change: (part: Partial<Draft>) => void }) {
   const { recordings, selection, recording } = useWorkspace();
   const update = (index: number, part: Partial<Selection>) => change({ recordings: draft.recordings.map((item, i) => (i === index ? { ...item, ...part } : item)) });
+  const rows = useKeys(draft.recordings.length);
   const unused = recordings.filter((item) => !draft.recordings.some((used) => used.recording_id === item.id));
   return (
     <div className="space-y-2">
       {draft.recordings.map((item, index) => {
         const info = recordings.find((candidate) => candidate.id === item.recording_id);
         return (
-          <div key={index} className="rounded border border-line bg-raised p-3">
+          <div key={rows.keys[index]} className="rounded border border-line bg-raised p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate text-[13px] font-medium">{info?.name ?? "Recording no longer available"}</span>
-              <IconButton label={`Remove ${info?.name ?? "recording"} from the design`} onClick={() => change({ recordings: draft.recordings.filter((_, i) => i !== index) })}>
+              <IconButton label={`Remove ${info?.name ?? "recording"} from the design`} onClick={() => (rows.remove(index), change({ recordings: draft.recordings.filter((_, i) => i !== index) }))}>
                 <Trash2 size={14} aria-hidden />
               </IconButton>
             </div>
@@ -106,6 +107,11 @@ function RecordingRows({ draft, change }: { draft: Draft; change: (part: Partial
                 <Select label="Channel" value={String(item.channel)} options={info.channels.map((channel) => ({ value: String(channel.index), label: channel.name }))} onChange={(channel) => update(index, { channel: Number(channel) })} />
                 <NumberField label="Start" unit="s" value={item.start_s} minimum={0} maximum={item.end_s ?? info.duration_s} exclusiveMaximum onChange={(start_s) => start_s !== null && update(index, { start_s })} />
                 <NumberField label="End" unit="s" value={item.end_s ?? info.duration_s} minimum={item.start_s} exclusiveMinimum maximum={info.duration_s} onChange={(end_s) => end_s !== null && update(index, { end_s })} />
+                {item.paired_reference_id && (
+                  <p className="col-span-3 text-xs text-ink-2">
+                    Compared with the paired clean recording {recordings.find((other) => other.id === item.paired_reference_id)?.name ?? "that is no longer available"}.
+                  </p>
+                )}
                 <div className="col-span-3">
                   <TextField
                     label="Independent source (optional)"
@@ -215,16 +221,26 @@ function Verification({ experiment }: { experiment: Experiment }) {
   if (!result.data) return result.error ? <ErrorNotice error={result.error} /> : <Loading>Comparing runs</Loading>;
   const { data } = result;
   const same = data.complete && data.identical_runs === data.expected_runs;
+  const missing = data.expected_runs - data.compared_runs;
+  const original = (
+    <Link to={`/results/${data.original_id}`} className="text-accent hover:underline">
+      the original experiment
+    </Link>
+  );
   const changes = Object.entries(data.environment_changes);
   return (
     <div className="mt-2">
       <Notice kind={same ? "info" : "warning"}>
         <p>
-          {data.identical_runs} of {data.expected_runs} runs are bit-identical to{" "}
-          <Link to={`/results/${data.original_id}`} className="text-accent hover:underline">
-            the original experiment
-          </Link>
-          .{!same && data.mismatched_runs.length > 0 && ` Largest relative difference of a metric: ${number(data.largest_relative_metric_difference, 3)}.`}
+          {data.compared_runs === 0 ? (
+            <>Nothing can be compared, because {original} or this one stopped before its first run.</>
+          ) : (
+            <>
+              {data.identical_runs} of {data.compared_runs} runs are bit-identical to {original}.
+              {missing > 0 && ` ${missing} of ${data.expected_runs} runs exist in one of the two only.`}
+            </>
+          )}
+          {data.mismatched_runs.length > 0 && ` Largest relative difference of a metric: ${number(data.largest_relative_metric_difference, 3)}.`}
         </p>
         {changes.length > 0 && (
           <p className="mt-1 text-xs text-ink-2">Software changed since: {changes.map(([name, [before, after]]) => `${name} ${before?.slice(0, 12) ?? "none"} to ${after?.slice(0, 12) ?? "none"}`).join(", ")}</p>
@@ -288,17 +304,19 @@ export function ExperimentCenter() {
   const { catalogue, recordings, methods, setMethods, evaluation, setEvaluation, experiments, refreshExperiments } = useWorkspace();
   const [stored, setDraft] = useStoredState<Draft>("draft", EMPTY, isDraft);
   const { busy, error, run } = useAction();
-  const [submitted, setSubmitted] = useState<Experiment | null>(null);
+  // Messages about the form, with the design they refer to. They end with the next change.
+  const [submitted, setSubmitted] = useState<{ experiment: Experiment; design: string } | null>(null);
   // Drafts stored by earlier versions lack the newer fields.
   const draft = { ...EMPTY, ...stored };
   const designs = useRequest("designs", api.designs);
   const saving = useAction();
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ name: string; design: string } | null>(null);
+  // Counts how often a design was loaded. Fields then start anew, without invalid text.
+  const [loaded, setLoaded] = useState(0);
+  const [opened, setOpened] = useState<string | null>(null);
   const seeds = parseSeeds(draft.seeds);
   const metrics = catalogue?.metrics ?? [];
   const change = (part: Partial<Draft>) => {
-    setSubmitted(null);
-    setSaved(null);
     setDraft((previous) => ({ ...EMPTY, ...previous, ...part }));
   };
 
@@ -306,7 +324,7 @@ export function ExperimentCenter() {
   const problems = [
     draft.name.trim() === "" && NAME_MISSING,
     draft.recordings.length === 0 && "Add at least one recording.",
-    draft.recordings.some((item) => !recordings.some((recording) => recording.id === item.recording_id)) && "Remove recordings that are no longer available.",
+    draft.recordings.some((item) => ![item.recording_id, item.paired_reference_id ?? item.recording_id].every((id) => recordings.some((recording) => recording.id === id))) && "Remove recordings that are no longer available.",
     !seeds && "Correct the list of seeds.",
     !validLabels(methods) && "Every method needs its own label.",
     draft.metrics?.length === 0 && "Choose at least one metric.",
@@ -325,6 +343,7 @@ export function ExperimentCenter() {
     primary_metric: draft.primaryMetric,
     store_signals: draft.storeSignals,
   };
+  const current = JSON.stringify(config);
   // A missing name does not keep the rest from being examined.
   const complete = recordings.length > 0 && problems.every((item) => item === NAME_MISSING);
   const examined = { ...config, name: config.name || "Unnamed", description: "" };
@@ -332,7 +351,8 @@ export function ExperimentCenter() {
 
   const submit = () =>
     run(async () => {
-      setSubmitted(await api.submitExperiment(config));
+      setSaved(null);
+      setSubmitted({ experiment: await api.submitExperiment(config), design: current });
       await refreshExperiments();
     });
   const origin = designs.data?.find((item) => item.id === draft.designId) ?? null;
@@ -340,10 +360,13 @@ export function ExperimentCenter() {
     saving.run(async () => {
       const design = await api.saveDesign(config, id);
       change({ designId: design.id });
-      setSaved(design.name);
+      setSubmitted(null);
+      setSaved({ name: design.name, design: current });
       designs.reload();
     });
-  const reuse = (config: ExperimentConfig, designId: string | null = null) => {
+  const reuse = (config: ExperimentConfig, designId: string | null = null, file: string | null = null) => {
+    setLoaded((count) => count + 1);
+    setOpened(file);
     change({
       name: config.name,
       description: config.description,
@@ -366,7 +389,7 @@ export function ExperimentCenter() {
     <>
       <PageHeader title="Experiment Center" lead="Run every method on every recording, noise condition and seed. The design, software versions, signals and results are stored permanently and never overwritten." />
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
-        <div className="min-w-0 space-y-4">
+        <div key={loaded} className="min-w-0 space-y-4">
           {recordings.length === 0 ? (
             <NoRecording />
           ) : (
@@ -449,11 +472,11 @@ export function ExperimentCenter() {
                   )}
                   <DesignReview review={review} />
                   <ErrorNotice error={error ?? saving.error} />
-                  {saved && <Notice>The design {saved} was saved.</Notice>}
-                  {submitted && (
+                  {saved?.design === current && <Notice>The design {saved.name} was saved.</Notice>}
+                  {submitted?.design === current && (
                     <Notice>
-                      {submitted.name} was submitted as <span className="num">{submitted.id}</span>.{" "}
-                      <Link to={`/results/${submitted.id}`} className="text-accent hover:underline">
+                      {submitted.experiment.name} was submitted as <span className="num">{submitted.experiment.id}</span>.{" "}
+                      <Link to={`/results/${submitted.experiment.id}`} className="text-accent hover:underline">
                         Open results
                       </Link>
                     </Notice>
@@ -480,7 +503,7 @@ export function ExperimentCenter() {
           )}
         </div>
         <div className="min-w-0 space-y-4">
-          <DesignLibrary designs={designs} active={draft.designId} onLoad={reuse} />
+          <DesignLibrary designs={designs} active={draft.designId} opened={opened} onLoad={reuse} />
           <Panel title="Experiments" flush aside={experiments.length > 0 && <span>{experiments.length} stored</span>}>
             {experiments.length === 0 ? (
               <div className="px-4">

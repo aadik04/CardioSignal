@@ -2,6 +2,7 @@ import { useWorkspace } from "../hooks/useWorkspace";
 import { api } from "../services/api";
 import type { ProcessingRecord, Recording } from "../types/api";
 import { dateTime, describe, milliseconds, number, PROCESSING_CLASS, seconds } from "../utils/format";
+import { decisionsOf, DecisionTable } from "./DecisionLog";
 import { MetricTable } from "./MetricTable";
 import { describeNoise } from "./NoiseSummary";
 import { Button, Details, DownloadLink, Facts, Notice, Panel, Tag, Warnings } from "./ui";
@@ -57,9 +58,14 @@ export function ProcessingHistory({ recording }: { recording: Recording }) {
                 ["Parameters", <span className="num text-xs">{describe(step.parameters)}</span>],
                 ["Computed in", milliseconds(step.elapsed_s)],
                 ["Settling", `${number(step.transient_s, 3)} s`],
-                ...Object.entries(step.diagnostics).map(([name, value]): [string, React.ReactNode] => [name.replaceAll("_", " "), <span className="num text-xs">{describe(value)}</span>]),
+                ...Object.entries(step.diagnostics).filter(([name]) => name !== "decisions").map(([name, value]): [string, React.ReactNode] => [name.replaceAll("_", " "), <span className="num text-xs">{describe(value)}</span>]),
               ]}
             />
+            {decisionsOf([step]).map((record, place) => (
+              <div key={place} className="mt-3">
+                <DecisionTable record={record} start={0} />
+              </div>
+            ))}
           </Details>
         ))}
         <Details summary="Evaluation at the time of filtering">

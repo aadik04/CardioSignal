@@ -36,7 +36,7 @@ def signal_specifications(header_path: Path) -> list[list[str]]:
     fields = lines[0].split()
     if "/" in fields[0]:
         raise DataImportError("Multi-segment WFDB records are not supported yet.")
-    if len(fields) < 2 or not fields[1].isdigit():
+    if len(fields) < 2 or not re.fullmatch(r"[0-9]+", fields[1]):
         raise DataImportError(f"The header {header_path.name} has an invalid record line.")
     n_signals = int(fields[1])
     if n_signals == 0:
@@ -53,6 +53,16 @@ def signal_specifications(header_path: Path) -> list[list[str]]:
         if not is_safe_name(name):
             raise DataImportError(f"The header refers to a disallowed file name: {name!r}.")
     return specifications
+
+
+def record_files(directory: Path, record_name: str) -> list[Path]:
+    """Header, signal files and annotations of a record that was read successfully.
+
+    The signal files have the names that the header gives, which need not be that of the record.
+    """
+    names = {fields[0] for fields in signal_specifications(directory / f"{record_name}.hea")}
+    names |= {path.name for path in directory.glob(f"{record_name}.*") if path.is_file()}
+    return [directory / name for name in sorted(names)]
 
 
 def _checksum_warnings(base: str, names: list[str]) -> list[str]:
@@ -135,8 +145,8 @@ def load_wfdb(directory: Path, record_name: str, *, annotator: str | None = "atr
         names.append(str(name))
     # A header may leave the gain out. WFDB then converts with 200 units per mV, but the result is
     # not a calibrated voltage, so it must not be labelled as one.
-    uncalibrated = [name for name, channel in zip(names, info.channels, strict=True)
-                    if not channel.logical.adc_gain]
+    without_gain = [not channel.logical.adc_gain for channel in info.channels]
+    uncalibrated = [name for name, missing in zip(names, without_gain, strict=True) if missing]
     provenance: dict[str, Any] = {
         "operation": "import_wfdb", "fs_source": "header", "annotator": annotator}
     if uncalibrated:
@@ -144,8 +154,9 @@ def load_wfdb(directory: Path, record_name: str, *, annotator: str | None = "atr
         remarks.append(f"The header gives no gain for {', '.join(uncalibrated)}. The values are "
                        "proportional to the voltage, but their unit is unknown.")
     # The gain may come without a unit. The WFDB format then defines millivolts.
-    assumed = [name for name, fields in zip(names, specifications, strict=True)
-               if name not in uncalibrated and "/" not in fields[2]]
+    assumed = [name for name, missing, fields in zip(names, without_gain, specifications,
+                                                     strict=True)
+               if not missing and "/" not in fields[2]]
     if assumed:
         # Usual, for instance in the whole MIT-BIH Arrhythmia Database, so it is not a warning.
         provenance |= {"units_by_format_default": assumed}
