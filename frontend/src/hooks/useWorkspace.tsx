@@ -17,6 +17,9 @@ import { useStoredState } from "./useStoredState";
 /** Long recordings open with this much signal; the interval can be changed anywhere. */
 const INITIAL_INTERVAL_S = 30;
 
+/** Why no noise can be added: it is there already, or the signal is no clean original. */
+export type NoiseBlock = "stored" | "paired" | "processed";
+
 export interface Workspace {
   health: Health | null;
   online: boolean | null;
@@ -36,8 +39,9 @@ export interface Workspace {
   setSelection: (change: Partial<Selection>) => void;
   noise: NoiseConfig;
   setNoise: (noise: NoiseConfig) => void;
-  /** Whether controlled noise is added. Never to a recording that is a noisy version of another. */
+  /** Whether controlled noise is added. Never if `noiseBlocked` gives a reason against it. */
   noiseEnabled: boolean;
+  noiseBlocked: NoiseBlock | null;
   setNoiseEnabled: (enabled: boolean) => void;
   seed: number;
   setSeed: (seed: number) => void;
@@ -147,6 +151,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     else if (stored) setStored(null);
   }, [recordingsLoaded, recording, recordings, stored, setStored]);
 
+  const noiseBlocked: NoiseBlock | null = recording?.has_ground_truth ? "stored" : recording?.is_processed ? "processed" : stored?.paired_reference_id ? "paired" : null;
+
   const value: Workspace = {
     health,
     online,
@@ -165,7 +171,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelection: (change) => setStored((previous) => (previous ? { ...previous, ...change } : previous)),
     noise,
     setNoise,
-    noiseEnabled: noiseWanted && !stored?.paired_reference_id && !recording?.has_ground_truth,
+    noiseEnabled: noiseWanted && noiseBlocked === null,
+    noiseBlocked,
     setNoiseEnabled,
     seed,
     setSeed,

@@ -30,6 +30,7 @@ from ..core import (
 from ..evaluation import EvaluationConfig, EvaluationReport, ReferenceKind, evaluate
 from ..noise_models import NoiseConfig, NoiseRealisation, describe_stored_noise, inject_noise
 from ..preprocessing import handle_missing
+from .attribution import attribute_error
 from .config import CLEAN_LABEL, ExperimentConfig, MethodConfig, RecordingSelection
 
 RecordingProvider = Callable[[str], Recording]
@@ -60,6 +61,8 @@ class Condition:
     snr_check: dict[str, Any] | None = None
     #: The noise came with the recording instead of being generated for this condition.
     stored_noise: bool = False
+    #: The normal beats among ``beats``, which have one common shape and may be averaged.
+    normal_beats: IntArray | None = None
 
 
 def build_condition(
@@ -70,6 +73,13 @@ def build_condition(
 ) -> Condition:
     """Extract the segment, add noise and decide what may serve as reference."""
     recording = provider(selection.recording_id)
+    if recording.is_processed and (noise is not None or recording.ground_truth is not None):
+        # The signal before the noise would become the reference, and it is not the truth. It would
+        # also favour the filter that made it, since that filter hardly changes it any more.
+        raise InvalidParameterError(
+            f"'{recording.name}' is the output of an algorithm. With added noise it would serve "
+            "as the clean reference, which it is not. Add the noise to the original recording."
+        )
     fs = recording.fs
     i0, i1 = segment_bounds(recording.n_samples, fs, selection.start_s, selection.end_s)
     raw = recording.channel(selection.channel)[i0:i1]
@@ -88,6 +98,11 @@ def build_condition(
 
     beats = in_segment(recording.beat_samples())
     normal_beats = in_segment(recording.beat_samples(NORMAL_BEAT_SYMBOLS))
+    # A generated signal is known exactly, but not after an algorithm has changed it.
+    known_exactly = recording.origin == "synthetic" and not recording.is_processed
+    if recording.is_processed:
+        notes.append("This recording is the output of an algorithm and does not count as a clean "
+                     "reference. To evaluate a method, apply it to the original recording.")
 
     truth = recording.ground_truth
     if truth is not None:
@@ -97,17 +112,22 @@ def build_condition(
                 "reference. Choose the original recording to add other noise."
             )
         clean = truth.clean[i0:i1, selection.channel].copy()
-        stored = describe_stored_noise(clean, truth.noise[i0:i1, selection.channel].copy(), fs,
-                                       normal_beats)
         added = recording.metadata.get("added_noise", {})
+        stored = describe_stored_noise(
+            clean, truth.noise[i0:i1, selection.channel].copy(), fs, normal_beats,
+            [part[i0:i1, selection.channel].copy() for part in truth.components],
+            added.get("components"), i0 / fs,
+        )
+        provenance.append({"operation": "use_stored_noise", "components": stored.details,
+                           "achieved": stored.achieved})
         label = str(added.get("label", "Added noise"))
         if "seed" in added:
             label += f", seed {added['seed']}"
         return Condition(
             selection, recording, fs, recording.units[selection.channel], original, clean, clean,
-            "synthetic_clean" if recording.origin == "synthetic"
-            else "original_before_added_noise",
+            "synthetic_clean" if known_exactly else "original_before_added_noise",
             beats, stored, label, seed, (i0, i1), provenance, notes, stored_noise=True,
+            normal_beats=normal_beats,
         )
 
     reference: FloatArray | None
@@ -131,7 +151,7 @@ def build_condition(
         reference, note = _paired_reference(selection, recording, provider, (i0, i1))
         kind = "paired_recording"
         notes.append(note)
-    elif recording.origin == "synthetic":
+    elif known_exactly:
         reference, kind = original, "synthetic_clean"
     elif noise is not None:
         reference, kind = original, "original_before_added_noise"
@@ -140,7 +160,7 @@ def build_condition(
     return Condition(
         selection, recording, fs, recording.units[selection.channel], signal, original, reference,
         kind, beats, realisation, noise.label if noise else CLEAN_LABEL, seed, (i0, i1),
-        provenance, notes, check,
+        provenance, notes, check, normal_beats=normal_beats,
     )
 
 
@@ -154,6 +174,10 @@ def _paired_reference(
     if selection.paired_reference_id == selection.recording_id:
         raise InvalidParameterError("A recording cannot be its own clean reference.")
     clean = provider(selection.paired_reference_id)
+    if clean.is_processed:
+        raise InvalidParameterError(
+            f"'{clean.name}' is the output of an algorithm and cannot serve as clean reference."
+        )
     if clean.fs != recording.fs:
         raise InvalidParameterError(
             f"The paired reference is sampled at {clean.fs:g} Hz, not {recording.fs:g} Hz."
@@ -284,11 +308,17 @@ def _reference_channel(condition: Condition, channel: int) -> FloatArray:
 
 
 def evaluate_signal(
-    condition: Condition, signal: FloatArray, config: EvaluationConfig
+    condition: Condition, signal: FloatArray, config: EvaluationConfig, delay_samples: float = 0.0
 ) -> EvaluationReport:
-    """Evaluate any signal belonging to ``condition`` against its ground truth."""
+    """Evaluate any signal belonging to ``condition`` against its ground truth.
+
+    ``delay_samples`` is the constant delay that the method is known to have. It is not removed
+    from the signal; it only tells the lag estimate where to search.
+    """
     return evaluate(signal, condition.fs, reference=condition.reference,
-                    reference_kind=condition.reference_kind, beats=condition.beats, config=config)
+                    reference_kind=condition.reference_kind, beats=condition.beats, config=config,
+                    normal_beats=condition.normal_beats, unprocessed=condition.signal,
+                    expected_lag=round(delay_samples))
 
 
 @dataclass
@@ -328,6 +358,8 @@ class RunResult:
     output_digest: str | None = None
     window_s: tuple[float, float] | None = None
     elapsed_s: float | None = None
+    #: Distortion and residue of each noise type, see :mod:`.attribution`.
+    error_breakdown: dict[str, Any] | None = None
 
 
 def expand(config: ExperimentConfig) -> list[RunSpec]:
@@ -355,14 +387,18 @@ def process_and_evaluate(
             f"{evaluation.edge_exclusion_s:g} s are excluded at each end. The metrics may "
             "include start-up or boundary effects."
         )
-    return chain, evaluate_signal(condition, chain.output, evaluation)
+    delay = sum(step["delay_samples"] or 0.0 for step in chain.steps)
+    return chain, evaluate_signal(condition, chain.output, evaluation, delay)
 
 
 def execute_run(
     condition: Condition, spec: RunSpec, evaluation: EvaluationConfig,
     input_report: EvaluationReport | None = None,
-) -> tuple[RunResult, ChainResult]:
-    """Process and evaluate one run on a prepared condition."""
+) -> tuple[RunResult, ChainResult, EvaluationReport]:
+    """Process and evaluate one run on a prepared condition.
+
+    The first result is what an experiment stores. The others hold the signals behind it.
+    """
     before = input_report or evaluate_signal(condition, condition.signal, evaluation)
     chain, after = process_and_evaluate(condition, spec.method, evaluation)
     result = RunResult(
@@ -384,8 +420,9 @@ def execute_run(
         output_digest=array_digest(chain.output),
         window_s=after.window_s,
         elapsed_s=chain.elapsed_s,
+        error_breakdown=attribute_error(condition, spec.method, chain, evaluation),
     )
-    return result, chain
+    return result, chain, after
 
 
 def run_experiment(

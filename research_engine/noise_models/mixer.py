@@ -269,13 +269,29 @@ def inject_noise(
 
 
 def describe_stored_noise(
-    clean: FloatArray, noise: FloatArray, fs: float, beats: IntArray | None
+    clean: FloatArray, noise: FloatArray, fs: float, beats: IntArray | None,
+    components: list[FloatArray] | None = None, details: list[dict[str, Any]] | None = None,
+    start_s: float = 0.0,
 ) -> NoiseRealisation:
-    """Treat the stored noise of a recording as one component and measure its SNR again."""
+    """Describe the noise that is stored with a recording and measure its SNR again.
+
+    ``details`` describe the ``components`` as they were generated. Their times and levels are
+    adapted to the segment, which begins at ``start_s``. Without them the noise is one component.
+    """
     active = noise != 0
-    detail = {"type": "stored", "name": "Noise stored with the recording", "version": "",
-              "parameters": {}, "onset_s": 0.0, "end_s": noise.size / fs, **_level(noise)}
-    return NoiseRealisation(noise, [noise], [detail], active,
+    duration = noise.size / fs
+    if components and details and len(components) == len(details):
+        parts = components
+        described = [
+            detail | {"onset_s": min(duration, max(0.0, detail["onset_s"] - start_s)),
+                      "end_s": min(duration, max(0.0, detail["end_s"] - start_s))} | _level(part)
+            for detail, part in zip(details, components, strict=True)
+        ]
+    else:
+        parts = [noise]
+        described = [{"type": "stored", "name": "Noise stored with the recording", "version": "",
+                      "parameters": {}, "onset_s": 0.0, "end_s": duration, **_level(noise)}]
+    return NoiseRealisation(noise, parts, described, active,
                             _achieved(clean, noise, fs, active, beats))
 
 

@@ -58,6 +58,12 @@ A saved noisy recording stores its seed and configuration. To check one, save th
 | 0.3.0 | Electrode-motion events vary in duration (model 1.1.0) | Set *Duration spread* to 0: identical bit for bit |
 | 0.3.0 | Synthetic ECG includes the T wave of the beat before the recording (generator 1.1.0). It affects the first 0.2 s, by up to 0.28 mV at 180 beats per minute and below 0.0001 mV at 70. | Not possible. Stored recordings keep their samples. |
 
+Version 0.4.0 changed **no** existing number. The output of 148 configurations of all methods and all earlier metrics were compared with version 0.3.0 and are bit-identical. New are:
+
+- separate components for Chebyshev I, Chebyshev II, elliptic and Bessel filters. The combined component `iir` stays, so that old experiments can be repeated.
+- ten metrics: SNR improvement, RMSE at the ends and the shape of the average beat.
+- noise provenance in exports, see below.
+
 The other noise models of version 0.3.0 were compared with version 0.2.0 and give identical samples.
 
 ## Recreating the software
@@ -76,7 +82,7 @@ The other noise models of version 0.3.0 were compared with version 0.2.0 and giv
 |---|---|
 | JSON | Everything: configuration, environment, recordings, metric definitions, runs |
 | CSV | One row per run at full precision, for statistics software |
-| NPZ | Signals of one run: input, output, reference, noise, beats, sampling frequency |
+| NPZ | Signals of one run: input, output, reference, noise, each noise component, beats, sampling frequency |
 | PDF, SVG, PNG | Figure of one run |
 
 `results.json` and `results.csv` are also written to `experiments/results/<id>/` when an experiment ends.
@@ -92,6 +98,18 @@ per_recording = completed.groupby(["noise_label", "method", "recording_id"]).out
 ```
 
 The grouping by recording matters: seeds are not independent units. See [Evaluation metrics](evaluation_metrics.md).
+
+### Noise provenance
+
+| Column of the CSV | Content |
+|---|---|
+| `noise_types` | Types present in the run |
+| `noise_components` | Type, model version, parameters, timing and strength of every component, as JSON |
+| `noise_rms_<type>` | Level of the type in the input |
+| `residue_rms_<type>` | What the method leaves of it. Empty for nonlinear methods |
+| `distortion_rms` | Error on the noise-free signal. Empty for nonlinear methods |
+
+Runs without added noise leave these columns empty. Experiments run before version 0.4.0 lack the levels, since stored results are never changed. Repeat the experiment to get them.
 
 ## Rules for changes
 

@@ -16,7 +16,13 @@ import numpy as np
 
 from research_engine.core import Annotations, DataImportError, GroundTruth, Recording, count
 from research_engine.data import generate_ecg, is_safe_name, list_records, load_csv, load_wfdb
-from research_engine.experiments import RecordingSelection, noisy_recording
+from research_engine.evaluation import EvaluationConfig
+from research_engine.experiments import (
+    MethodConfig,
+    RecordingSelection,
+    noisy_recording,
+    processed_recording,
+)
 from research_engine.noise_models import NoiseConfig
 from research_engine.preprocessing import missing_runs
 
@@ -48,6 +54,16 @@ class RecordingService:
         dataset = self.describe(selection.recording_id)["dataset"]
         recording = noisy_recording(selection, noise, seed, self.get, name=name)
         return self._save(recording, {}, dataset=dataset)
+
+    def create_processed(
+        self, selection: RecordingSelection, method: MethodConfig, noise: NoiseConfig | None,
+        seed: int, evaluation: EvaluationConfig, name: str | None,
+    ) -> dict[str, Any]:
+        """Apply a method and store its output. Every call creates a new recording."""
+        dataset = self.describe(selection.recording_id)["dataset"]
+        recording = processed_recording(selection, method, self.get, noise=noise, seed=seed,
+                                        evaluation=evaluation, name=name)
+        return self._save(recording, {}, dataset=dataset, reuse=False)
 
     def import_csv(self, filename: str, content: bytes, **options: Any) -> dict[str, Any]:
         name = Path(filename.replace("\\", "/")).name or "recording.csv"
@@ -93,10 +109,16 @@ class RecordingService:
     def _save(
         self, recording: Recording, files: dict[str, bytes],
         sources: list[dict[str, str]] | None = None, dataset: str | None = None,
+        reuse: bool = True,
     ) -> dict[str, Any]:
+        """Store a recording, or return the one with equal content and name if ``reuse`` is set.
+
+        Two methods can give equal samples, so filtered signals are never merged: each keeps the
+        history that produced it.
+        """
         digest = recording.digest()
         with self._lock:
-            existing = self._store.find_recording(digest, recording.name)
+            existing = self._store.find_recording(digest, recording.name) if reuse else None
             if existing is not None:
                 return existing | {"already_existed": True}
             recording_id = f"rec_{uuid.uuid4().hex[:12]}"
@@ -113,6 +135,8 @@ class RecordingService:
             annotations = recording.annotations
             truth = recording.ground_truth
             parts = {} if truth is None else {"clean": truth.clean, "noise": truth.noise}
+            if truth is not None and truth.components:
+                parts["noise_components"] = np.stack(truth.components)
             np.savez_compressed(
                 self._settings.processed / f"{recording_id}.npz",
                 signals=recording.signals,
@@ -158,7 +182,10 @@ class RecordingService:
                     tuple(str(symbol) for symbol in data["annotation_symbols"]),
                     description["annotations"]["source"],
                 )
-            truth = GroundTruth(data["clean"], data["noise"]) if "clean" in data else None
+            truth = None
+            if "clean" in data:
+                components = data.get("noise_components", ())
+                truth = GroundTruth(data["clean"], data["noise"], tuple(components))
             recording = Recording(
                 name=description["name"],
                 signals=data["signals"],
@@ -260,6 +287,7 @@ def _describe(
         },
         "start_time_s": recording.start_time_s,
         "has_ground_truth": recording.ground_truth is not None,
+        "is_processed": recording.is_processed,
         "warnings": list(recording.warnings),
         "metadata": recording.metadata,
         "provenance": list(recording.provenance),

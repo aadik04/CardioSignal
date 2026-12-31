@@ -12,9 +12,15 @@ import numpy as np
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
 from research_engine.core import DataImportError, MissingReferenceError, segment_bounds
-from research_engine.data import GROUND_TRUTH_MARK
+from research_engine.data import GROUND_TRUTH_MARK, PROCESSING_MARK
 
-from ..schemas.requests import DirectoryRequest, NoisyRequest, SyntheticRequest, WfdbPathRequest
+from ..schemas.requests import (
+    DirectoryRequest,
+    NoisyRequest,
+    ProcessedRequest,
+    SyntheticRequest,
+    WfdbPathRequest,
+)
 from ..schemas.responses import FolderOut, RecordingOut, SavedRecordingOut, SignalOut
 from ..services.presentation import clean, trace
 from .dependencies import Services, ServicesDep
@@ -44,6 +50,16 @@ def create_synthetic(body: SyntheticRequest, services: ServicesDep) -> dict[str,
 def create_noisy(body: NoisyRequest, services: ServicesDep) -> dict[str, Any]:
     """Add noise to a segment and store the clean signal, the noise and their sum."""
     return services.recordings.create_noisy(body.selection, body.noise, body.seed, body.name)
+
+
+@router.post("/processed", status_code=201, response_model=SavedRecordingOut)
+def create_processed(body: ProcessedRequest, services: ServicesDep) -> dict[str, Any]:
+    """Apply a method to a segment and store the output with its complete history.
+
+    The source stays unchanged. The result never serves as a clean reference.
+    """
+    return services.recordings.create_processed(
+        body.selection, body.method, body.noise, body.seed, body.evaluation, body.name)
 
 
 @router.post("/csv", status_code=201, response_model=SavedRecordingOut)
@@ -153,7 +169,7 @@ def export_segment(
 
     The first line is a comment with the origin, so that a synthetic signal stays labelled. A
     recording with added noise is written with its clean signal and noise, and a comment that
-    describes the noise.
+    describes the noise. A filtered recording carries its processing history as a comment.
     """
     recording = services.recordings.get(recording_id)
     i0, i1 = segment_bounds(recording.n_samples, recording.fs, start_s, end_s)
@@ -165,6 +181,9 @@ def export_segment(
         buffer.write(f"{GROUND_TRUTH_MARK}\n# added noise: {added}\n")
         truth = recording.ground_truth
         signals, prefixes = np.hstack([signals, truth.clean, truth.noise]), ["", "clean ", "noise "]
+    if recording.is_processed:
+        history = json.dumps(recording.metadata["processing"], allow_nan=False)
+        buffer.write(f"{PROCESSING_MARK}{history}\n")
     if recording.start_time_s:
         buffer.write("# times count from the start of the recording, which the source file puts at "
                      f"{recording.start_time_s:.9g} s\n")
@@ -180,3 +199,12 @@ def export_segment(
                          *("" if np.isnan(value) else repr(float(value)) for value in row)])
     name = f"{recording.name}_{i0 / recording.fs:g}-{i1 / recording.fs:g}s.csv"
     return Response(buffer.getvalue(), media_type="text/csv", headers=attachment(name))
+
+
+@router.get("/{recording_id}/export/metadata")
+def export_metadata(recording_id: str, services: ServicesDep) -> Response:
+    """The complete description of a recording as a JSON file, including its history."""
+    description = services.recordings.describe(recording_id)
+    return Response(json.dumps(description, indent=2, allow_nan=False, ensure_ascii=False),
+                    media_type="application/json",
+                    headers=attachment(f"{description['name']}_metadata.json"))

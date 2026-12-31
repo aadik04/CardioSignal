@@ -37,6 +37,10 @@ export interface AlgorithmInfo {
   category: string;
   version: string;
   requires_reference: boolean;
+  /** Superposition holds, so the error can be split by origin. */
+  linear: boolean;
+  /** Newer algorithms that replace this one. It stays for old experiments. */
+  superseded_by: string[];
   parameters: ParameterSpec[];
   documentation: TechnicalDoc;
 }
@@ -143,6 +147,8 @@ export interface Recording {
   annotations: { source: string; total: number; beats: number } | null;
   /** The clean signal and the noise are stored with this noisy recording. */
   has_ground_truth: boolean;
+  /** The signal is the output of an algorithm. `metadata.processing` tells its history. */
+  is_processed: boolean;
   warnings: string[];
   metadata: Record<string, unknown>;
   provenance: Record<string, unknown>[];
@@ -327,11 +333,48 @@ export interface StepResult {
 
 export type ProcessingClass = "causal" | "offline_zero_phase" | "offline_block";
 
+/** Distortion and residue of each noise type. Exact, and therefore for linear methods only. */
+export interface ErrorBreakdownView {
+  available: boolean;
+  reason: string | null;
+  distortion_rms: number | null;
+  sources: { type: string; name: string; input_rms: number; output_rms: number | null; reduction_db: number | null }[];
+}
+
+/** History of a filtered recording, stored in `metadata.processing`. */
+export interface ProcessingRecord {
+  method: MethodConfig;
+  processing_class: ProcessingClass;
+  steps: StepResult[];
+  fs_hz: number;
+  source_recording_id: string;
+  source_name: string;
+  source_digest: string;
+  selection: Selection;
+  noise: NoiseConfig | null;
+  seed: number | null;
+  input_digest: string;
+  output_digest: string;
+  uses_privileged_reference: boolean;
+  warnings: string[];
+  evaluation: {
+    reference_kind: string;
+    window_s: [number, number];
+    input_metrics: Metrics;
+    output_metrics: Metrics;
+    unavailable: Record<string, string>;
+  };
+  engine_version: string;
+  environment: Record<string, string>;
+}
+
 export interface CompletedMethod {
   label: string;
   status: "completed";
   output: TraceData;
   output_psd: PsdData;
+  /** Input minus output: what the method took away. */
+  removed: TraceData;
   /** Output minus reference; `null` without a reference. */
   residual: TraceData | null;
   output_spectrogram?: SpectrogramView;
@@ -348,6 +391,10 @@ export interface CompletedMethod {
   beat_counts: Record<string, number> | null;
   band_powers: { band: string; test_power: number; reference_power: number | null }[];
   evaluation_window_s: [number, number];
+  /** `null` without known added noise. */
+  error_breakdown: ErrorBreakdownView | null;
+  /** `null` without a reference or without enough annotated normal beats. */
+  average_beat: { t: number[]; reference: number[]; output: number[]; beats: number } | null;
   run_index?: number;
   reproduced?: boolean;
 }
@@ -366,9 +413,32 @@ export interface PreviewView {
   methods: MethodView[];
 }
 
-export type ResponseView =
-  | { label: string; available: true; f: number[]; magnitude_db: number[]; phase_deg: number[] }
-  | { label: string; available: false; reason: string };
+export interface FilterDesign {
+  name: string;
+  order: number;
+  order_explanation: string;
+  /** 2 when the filter runs forward and backward. */
+  passes: number;
+  marks: { frequency_hz: number; kind: "cutoff" | "notch"; meaning: string; level_db: number | null }[];
+  promises: { label: string; value: string }[];
+}
+
+export interface AvailableResponse {
+  label: string;
+  available: true;
+  f: number[];
+  magnitude_db: number[];
+  /** `null` where a frequency is removed completely and has no phase. */
+  phase_deg: (number | null)[];
+  group_delay_ms: (number | null)[] | null;
+  designs: FilterDesign[];
+  half_power_hz: number[];
+  peak_gain_db: number;
+  qrs_delay_ms: number | null;
+  qrs_delay_variation_ms: number | null;
+}
+
+export type ResponseView = AvailableResponse | { label: string; available: false; reason: string };
 
 export interface QualityRule {
   feature: string;

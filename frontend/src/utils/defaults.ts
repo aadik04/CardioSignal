@@ -60,6 +60,12 @@ export const METHOD_PRESETS: MethodConfig[] = [
       },
     ],
   },
+  { label: "High-pass 0.5 Hz", steps: [{ algorithm: "butterworth", parameters: { band: "highpass", low_hz: 0.5, order: 2 } }] },
+  { label: "Notch 60 Hz", steps: [{ algorithm: "notch", parameters: { frequency_hz: 60 } }] },
+  { label: "Chebyshev I band-pass", steps: [{ algorithm: "chebyshev1", parameters: {} }] },
+  { label: "Chebyshev II band-pass", steps: [{ algorithm: "chebyshev2", parameters: {} }] },
+  { label: "Elliptic band-pass", steps: [{ algorithm: "elliptic", parameters: {} }] },
+  { label: "Causal Bessel low-pass 40 Hz", steps: [{ algorithm: "bessel", parameters: { band: "lowpass", high_hz: 40, mode: "causal" } }] },
   { label: "FIR low-pass 40 Hz", steps: [{ algorithm: "fir", parameters: { band: "lowpass", high_hz: 40, order: 200 } }] },
   {
     label: "Wavelet, sym8 SURE",

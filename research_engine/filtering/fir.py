@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import signal as sps
+from scipy.optimize import brentq
 
 from ..core import (
     ALGORITHMS,
     Algorithm,
     AlgorithmDoc,
+    DesignFacts,
+    FrequencyMark,
     InvalidParameterError,
     ParameterSpec,
     ProcessingResult,
@@ -17,6 +20,26 @@ from .common import BAND, HIGH, LOW, critical_frequencies
 
 #: Approximate main-lobe transition width, in units of fs / N (Oppenheim & Schafer).
 _TRANSITION = {"hamming": 3.3, "hann": 3.1, "blackman": 5.5}
+#: Approximate attenuation of the stopband in dB for one pass (Oppenheim & Schafer).
+_ATTENUATION = {"hamming": 53.0, "hann": 44.0, "blackman": 74.0}
+
+
+def kaiser_attenuation(beta: float) -> float:
+    """Attenuation in dB that a Kaiser window reaches, the inverse of Kaiser's formula for beta."""
+    if beta <= 0:
+        return 21.0
+    if beta >= sps.kaiser_beta(50.0):
+        # Kaiser's formula has a small jump at 50 dB, which this keeps monotonic.
+        return max(50.0, beta / 0.1102 + 8.7)
+    return float(brentq(lambda a: sps.kaiser_beta(a) - beta, 21.0, 50.0))
+
+
+def window_properties(window: str, beta: float) -> tuple[float, float]:
+    """Attenuation in dB and transition width in units of ``fs / order``, both approximate."""
+    if window != "kaiser":
+        return _ATTENUATION[window], _TRANSITION[window]
+    attenuation = kaiser_attenuation(beta)
+    return attenuation, (attenuation - 7.95) / (2.285 * 2 * np.pi)
 
 
 @ALGORITHMS.register
@@ -24,6 +47,7 @@ class WindowedFIRFilter(Algorithm):
     id = "fir"
     name = "Windowed FIR filter"
     category = "FIR"
+    linear = True
     parameters = (
         BAND, LOW, HIGH,
         ParameterSpec("order", "Order", "int", 600,
@@ -52,12 +76,21 @@ class WindowedFIRFilter(Algorithm):
         inputs="Uniformly sampled signal; cutoffs below Nyquist; even order.",
         assumptions=("The cutoff is the -6 dB point of a single pass.",),
         limitations=(
-            "The transition width is about 3.3 fs/M for a Hamming window. A sharp 0.5 Hz "
-            "high-pass at 360 Hz therefore needs an order in the thousands.",
+            "The transition width is inversely proportional to the order M, about 3.3 fs/M for a "
+            "Hamming window. A sharp 0.5 Hz high-pass at 360 Hz therefore needs an order in the "
+            "thousands.",
+            "The window fixes the attenuation, about 44 dB (Hann), 53 dB (Hamming) or 74 dB "
+            "(Blackman). A higher order narrows the transition but does not raise it.",
             "Causal mode delays the signal by order/2 samples.",
         ),
         implementation="scipy.signal.firwin with FFT convolution (scipy.signal.oaconvolve).",
-        references=("Oppenheim AV, Schafer RW. Discrete-Time Signal Processing.",),
+        references=(
+            "Oppenheim AV, Schafer RW. Discrete-Time Signal Processing.",
+            "Kaiser JF. Nonrecursive digital filter design using the I0-sinh window function. "
+            "Proc. IEEE Int. Symp. Circuits and Systems 1974; 20-23.",
+            "Harris FJ. On the use of windows for harmonic analysis with the discrete Fourier "
+            "transform. Proceedings of the IEEE 1978; 66(1):51-83.",
+        ),
     )
 
     def check(self, params, fs):
@@ -80,7 +113,8 @@ class WindowedFIRFilter(Algorithm):
         order, half = params["order"], params["order"] // 2
         mode = params["mode"]
         warnings: list[str] = []
-        width = _TRANSITION.get(params["window"], 3.6) * fs / order
+        attenuation, factor = window_properties(params["window"], params["kaiser_beta"])
+        width = factor * fs / order
         narrowest = np.min(np.atleast_1d(critical_frequencies(params, fs)))
         if width > 2 * narrowest:
             warnings.append(
@@ -96,11 +130,14 @@ class WindowedFIRFilter(Algorithm):
             padded = np.concatenate((np.full(order, values[0]), values))
             return sps.oaconvolve(padded, taps, mode="valid")
 
-        diagnostics = {"transition_width_hz": width, "delay_s": half / fs}
+        diagnostics = {"transition_width_hz": width, "stopband_attenuation_db": attenuation,
+                       "delay_s": half / fs}
         if mode == "causal":
+            diagnostics["boundary"] = "starts as if the first sample had always been present"
             return ProcessingResult(once(x), "causal", diagnostics=diagnostics, warnings=warnings,
                                     delay_samples=float(half), transient_samples=order)
         # Odd extension continues level and slope across both ends of the segment.
+        diagnostics["boundary"] = "odd extension at both ends"
         pad = min(order if mode == "zero_phase" else half, x.size - 1)
         extended = np.concatenate((2 * x[0] - x[pad:0:-1], x, 2 * x[-1] - x[-2 : -pad - 2 : -1]))
         passes = 2 if mode == "zero_phase" else 1
@@ -126,3 +163,22 @@ class WindowedFIRFilter(Algorithm):
         if resolved["mode"] == "zero_phase":
             amplitude = amplitude**2
         return amplitude.astype(np.complex128)
+
+    def group_delay(self, params, fs, frequencies):
+        resolved = self.resolve(params)
+        delay = resolved["order"] / 2 if resolved["mode"] == "causal" else 0.0
+        return np.full(np.size(frequencies), delay)
+
+    def design_facts(self, params, fs):
+        resolved = self.resolve(params)
+        self.check(resolved, fs)
+        order, passes = resolved["order"], 2 if resolved["mode"] == "zero_phase" else 1
+        attenuation, width = window_properties(resolved["window"], resolved["kaiser_beta"])
+        return DesignFacts(
+            order, f"{order + 1} taps", passes,
+            tuple(FrequencyMark(float(f), "cutoff", "half amplitude in one pass",
+                                passes * 20 * np.log10(0.5))
+                  for f in np.atleast_1d(critical_frequencies(resolved, fs))),
+            (("Transition width", f"about {width * fs / order:.3g} Hz"),
+             ("Attenuation in the stopband", f"about {passes * attenuation:.0f} dB")),
+        )

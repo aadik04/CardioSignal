@@ -89,6 +89,8 @@ def settling_samples(sos: FloatArray) -> int:
 def apply_sos(x: FloatArray, sos: FloatArray, fs: float, mode: str) -> ProcessingResult:
     """Apply a second-order-section cascade in the chosen mode.
 
+    Both modes are linear in ``x``, including the treatment of the ends.
+
     * ``zero_phase``: :func:`scipy.signal.sosfiltfilt` with odd extension. The padding covers
       the settling time where the segment is long enough; SciPy's default padding is far too
       short for sub-hertz high-pass filters.
@@ -111,16 +113,37 @@ def apply_sos(x: FloatArray, sos: FloatArray, fs: float, mode: str) -> Processin
         padlen = min(x.size - 1, max(default, settle))
         output = sps.sosfiltfilt(sos, x, padtype="odd", padlen=padlen)
         diagnostics["padding_s"] = padlen / fs
+        diagnostics["boundary"] = "odd extension at both ends"
         return ProcessingResult(
             output, "offline_zero_phase", diagnostics=diagnostics, warnings=warnings,
             delay_samples=0.0, transient_samples=settle,
         )
     state = sps.sosfilt_zi(sos) * x[0]
     output, _ = sps.sosfilt(sos, x, zi=state)
+    diagnostics["boundary"] = "starts as if the first sample had always been present"
     return ProcessingResult(
         output, "causal", diagnostics=diagnostics, warnings=warnings,
         delay_samples=None, transient_samples=settle,
     )
+
+
+def sos_group_delay(sos: FloatArray, fs: float, frequencies: FloatArray) -> FloatArray:
+    r"""Group delay of a cascade in samples for one causal pass.
+
+    With :math:`C(\omega) = \sum_k c_k e^{-j\omega k}`, a polynomial contributes
+    :math:`\operatorname{Re}\{\sum_k k c_k e^{-j\omega k} / C(\omega)\}`. Numerators add,
+    denominators subtract. The result is NaN where a numerator is zero.
+    """
+    omega = 2 * np.pi * np.asarray(frequencies, dtype=np.float64) / fs
+    powers = np.exp(-1j * np.outer(omega, np.arange(3)))
+    total = np.zeros(omega.size)
+    for section in sos:
+        for coefficients, sign in ((section[:3], 1.0), (section[3:], -1.0)):
+            value = powers @ coefficients
+            zero = np.abs(value) < 1e-13 * np.sum(np.abs(coefficients))
+            slope = powers @ (np.arange(3) * coefficients)
+            total += sign * np.where(zero, np.nan, (slope / np.where(zero, 1.0, value)).real)
+    return total
 
 
 def sos_response(

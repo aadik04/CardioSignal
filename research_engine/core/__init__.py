@@ -5,6 +5,8 @@ from .algorithm import (
     Algorithm,
     AlgorithmDoc,
     AlgorithmRegistry,
+    DesignFacts,
+    FrequencyMark,
     ProcessingClass,
     ProcessingResult,
 )
@@ -39,7 +41,8 @@ from .text import count
 
 __all__ = [
     "ALGORITHMS", "BEAT_SYMBOLS", "Algorithm", "AlgorithmDoc", "AlgorithmRegistry",
-    "Annotations", "DataImportError", "EngineError", "FloatArray", "GroundTruth", "IntArray",
+    "Annotations", "DataImportError", "DesignFacts", "EngineError", "FloatArray", "FrequencyMark",
+    "GroundTruth", "IntArray",
     "InvalidParameterError", "InvalidSignalError", "MissingReferenceError",
     "NORMAL_BEAT_SYMBOLS", "NumericalInstabilityError", "Origin", "ParameterSpec",
     "ProcessingClass", "ProcessingResult", "Recording", "SamplingError", "UnknownComponentError",

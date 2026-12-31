@@ -119,10 +119,16 @@ class GroundTruth:
     """The two parts of a recording to which noise was added under control.
 
     Both have the shape of ``Recording.signals``, and ``clean + noise`` equals it bit for bit.
+
+    ``components`` are the single noise sources, whose sum is ``noise`` up to rounding. What each
+    of them is stands in ``Recording.metadata["added_noise"]["components"]``, in the same order.
+    The tuple is empty where only the total is known, as in recordings stored before version
+    0.4.0 and in those imported again from CSV.
     """
 
     clean: FloatArray
     noise: FloatArray
+    components: tuple[FloatArray, ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("clean", "noise"):
@@ -130,6 +136,15 @@ class GroundTruth:
             if not np.isfinite(array).all():
                 raise InvalidSignalError(f"The {name} signal contains non-finite samples.")
             object.__setattr__(self, name, array)
+        parts = tuple(_frozen(part) for part in self.components)
+        if parts:
+            if any(part.shape != self.noise.shape for part in parts):
+                raise InvalidSignalError("The noise components differ in shape from the noise.")
+            total = np.sum(parts, axis=0)
+            scale = max(float(np.max(np.abs(part))) for part in parts)
+            if not np.max(np.abs(total - self.noise)) <= 1e-9 * scale:
+                raise InvalidSignalError("The noise components do not add up to the noise.")
+        object.__setattr__(self, "components", parts)
 
 
 @dataclass(frozen=True)
@@ -191,6 +206,11 @@ class Recording:
     def duration_s(self) -> float:
         """Number of samples divided by the sampling frequency."""
         return self.n_samples / self.fs
+
+    @property
+    def is_processed(self) -> bool:
+        """Whether the signal is the output of an algorithm. It then is no clean reference."""
+        return "processing" in self.metadata
 
     def times(self) -> FloatArray:
         """Time of every sample in seconds from the first sample."""

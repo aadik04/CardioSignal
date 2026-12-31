@@ -14,7 +14,7 @@ Every recording, whether imported, generated or made noisy, is one immutable obj
 | `annotations` | Beat marks as sample numbers, with their source |
 | `origin` | `synthetic` or `measured` |
 | `source_format`, `metadata`, `provenance` | Where the data come from, and every step since |
-| `ground_truth` | The clean signal and the noise, only if CardioSignal added noise |
+| `ground_truth` | The clean signal, the noise and each noise component, only if CardioSignal added noise |
 | `warnings` | What deserves attention, such as a constant channel |
 
 Sample $n$ belongs to the time
@@ -97,3 +97,23 @@ The metadata contain the complete noise configuration, the seed, the requested a
 In the laboratories and in experiments, the stored clean signal is the reference. More noise cannot be added to such a recording. Use the original instead.
 
 If the source was a real recording, "clean" means the recording before noise was added. It contains noise of its own.
+
+Each noise component is stored on its own as well, with its type, parameters and strength, so that a later analysis can tell them apart. Recordings saved before version 0.4.0 contain the total only.
+
+## Filtered recordings
+
+*Apply and save* in the *Filtering Laboratory* stores the output of one method as a new recording. The original is never changed. The metadata field `processing` contains
+
+| Entry | Content |
+|---|---|
+| Source | Identifier, name and digest of the original, channel and segment |
+| Method | Every step with all parameters, algorithm version and processing class (causal or offline) |
+| Noise | Configuration, components and seed, if noise was added before filtering |
+| Signals | Digests of input and output, sampling frequency |
+| Results | Metrics with the kind of reference, or the reason why there are none |
+| Remarks | All warnings, and whether a privileged reference was used |
+| Software | Versions of CardioSignal, SciPy, PyWavelets and others |
+
+The recording itself holds identifier and time of creation. *Signal Explorer* shows the history, and *Metadata (JSON)* exports it. The CSV export repeats it in a comment that begins with `# processing:`, which the import reads back.
+
+**A filtered recording is never a clean reference.** This holds also if the original was synthetic, because the output of an algorithm is not the truth. Reconstruction errors are therefore not computed for it, and it cannot be chosen as a paired reference. Noise cannot be added to it either: the filtered signal would become the reference, and the filter that made it would be judged against its own output. Add the noise to the original recording.

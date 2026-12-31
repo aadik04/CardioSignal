@@ -1,0 +1,172 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 66 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 66,
+        "seed": 2
+      }
+    },
+    "Model 74 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 74,
+        "seed": 3
+      }
+    },
+    "Model 82 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 82,
+        "seed": 4
+      }
+    },
+    "Model 90 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 90,
+        "seed": 5
+      }
+    }
+  },
+  "experiment": {
+    "name": "Causal and zero-phase filtering",
+    "description": "The same designs, applied once forward as a real-time system would, and forward and backward offline. A causal filter delays the signal, so compare the RMSE after alignment as well as the RMSE. Two passes also double the attenuation, so the pairs differ in magnitude too; only the FIR pair with a single pass differs in delay alone. Zero-phase results cannot be reached in real time. Model signals only: every beat has the same shape, so the results check the methods and say nothing about variability between beats or patients.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 66 bpm"
+      },
+      {
+        "recording_id": "Model 74 bpm"
+      },
+      {
+        "recording_id": "Model 82 bpm"
+      },
+      {
+        "recording_id": "Model 90 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Mixed noise, 5 dB",
+        "target_snr_db": 5,
+        "components": [
+          {
+            "type": "baseline_wander"
+          },
+          {
+            "type": "powerline"
+          },
+          {
+            "type": "emg"
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Butterworth band-pass, causal",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "order": 2,
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth band-pass, zero phase",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "order": 2,
+              "mode": "zero_phase"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Bessel low-pass, causal",
+        "steps": [
+          {
+            "algorithm": "bessel",
+            "parameters": {
+              "band": "lowpass",
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Bessel low-pass, zero phase",
+        "steps": [
+          {
+            "algorithm": "bessel",
+            "parameters": {
+              "band": "lowpass",
+              "mode": "zero_phase"
+            }
+          }
+        ]
+      },
+      {
+        "label": "FIR low-pass, causal",
+        "steps": [
+          {
+            "algorithm": "fir",
+            "parameters": {
+              "band": "lowpass",
+              "order": 600,
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "FIR low-pass, delay removed",
+        "steps": [
+          {
+            "algorithm": "fir",
+            "parameters": {
+              "band": "lowpass",
+              "order": 600,
+              "mode": "delay_compensated"
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    }
+  }
+}

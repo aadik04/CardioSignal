@@ -1,0 +1,170 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 66 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 66,
+        "seed": 2
+      }
+    },
+    "Model 74 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 74,
+        "seed": 3
+      }
+    },
+    "Model 82 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 82,
+        "seed": 4
+      }
+    },
+    "Model 90 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 90,
+        "seed": 5
+      }
+    }
+  },
+  "experiment": {
+    "name": "Baseline wander: high-pass filters and alternatives",
+    "description": "How much baseline wander does each method remove, and what does it do to the ST level and the T wave? The clean condition shows the distortion alone. Notch and low-pass filters are left out because they pass the frequencies of baseline wander unchanged. Model signals only: every beat has the same shape, so the results check the methods and say nothing about variability between beats or patients.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 66 bpm"
+      },
+      {
+        "recording_id": "Model 74 bpm"
+      },
+      {
+        "recording_id": "Model 82 bpm"
+      },
+      {
+        "recording_id": "Model 90 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Baseline wander, 0 dB",
+        "target_snr_db": 0,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      },
+      {
+        "label": "Baseline wander, 10 dB",
+        "target_snr_db": 10,
+        "components": [
+          {
+            "type": "baseline_wander"
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Butterworth 0.5 Hz, zero phase",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "highpass",
+              "low_hz": 0.5,
+              "order": 2,
+              "mode": "zero_phase"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth 0.5 Hz, causal",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "highpass",
+              "low_hz": 0.5,
+              "order": 2,
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth 0.05 Hz, causal",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "highpass",
+              "low_hz": 0.05,
+              "order": 2,
+              "mode": "causal"
+            }
+          }
+        ]
+      },
+      {
+        "label": "FIR 0.5 Hz, order 2400",
+        "steps": [
+          {
+            "algorithm": "fir",
+            "parameters": {
+              "band": "highpass",
+              "low_hz": 0.5,
+              "order": 2400,
+              "mode": "delay_compensated"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet approximation removed",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 8,
+              "threshold_rule": "manual",
+              "manual_threshold": 0.0,
+              "remove_approximation": true
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    }
+  }
+}

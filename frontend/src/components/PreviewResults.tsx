@@ -1,16 +1,18 @@
 import { useMemo, useState } from "react";
 import type { Range } from "../charts/Plot";
+import { BeatChart, type BeatLine } from "../charts/BeatChart";
 import { SpectrumChart, type SpectrumLine } from "../charts/SpectralCharts";
 import { methodRole, SERIES } from "../charts/theme";
 import { decimationNote, WaveformChart, type WavePanel } from "../charts/WaveformChart";
 import type { CompletedMethod, PreviewView, SpectrogramView } from "../types/api";
-import { milliseconds, number, PROCESSING_CLASS, seconds } from "../utils/format";
+import { describe, milliseconds, number, PROCESSING_CLASS, seconds } from "../utils/format";
 import { ConditionSummary } from "./ConditionSummary";
+import { ErrorBreakdown } from "./ErrorBreakdown";
 import { MetricTable } from "./MetricTable";
 import { SpectrogramGrid } from "./SpectrogramGrid";
 import { Checkbox, Details, Facts, Loading, Notice, Panel, Tabs, Tag, Warnings } from "./ui";
 
-export type ResultTab = "waveforms" | "errors" | "spectra" | "spectrograms" | "adaptation";
+export type ResultTab = "waveforms" | "removed" | "errors" | "beat" | "spectra" | "spectrograms" | "adaptation";
 
 const TRACE_NAMES: Record<string, string> = {
   interference_estimate: "estimated interference",
@@ -55,7 +57,7 @@ function MethodNotes({ method, role }: { method: CompletedMethod; role: string }
               <Facts
                 items={[
                   ["Version", step.version],
-                  ["Parameters", <span className="num text-xs">{Object.entries(step.parameters).map(([name, value]) => `${name}=${value === null ? "automatic" : String(value)}`).join(", ") || "none"}</span>],
+                  ["Parameters", <span className="num text-xs">{describe(step.parameters) || "none"}</span>],
                   ...(step.reference ? ([["Reference", step.reference.description]] as [string, string][]) : []),
                   ...Object.entries(step.diagnostics).map(([name, value]): [string, React.ReactNode] => [
                     name.replaceAll("_", " "),
@@ -69,17 +71,6 @@ function MethodNotes({ method, role }: { method: CompletedMethod; role: string }
       </Details>
     </div>
   );
-}
-
-function describe(value: unknown): string {
-  if (typeof value === "number") return number(value);
-  if (Array.isArray(value)) {
-    const shown = value.slice(0, 12).map(describe).join(", ");
-    return value.length > 12 ? `${shown}, … (${value.length} values)` : shown;
-  }
-  if (typeof value === "object" && value !== null)
-    return Object.entries(value).map(([name, item]) => `${name}: ${describe(item)}`).join(", ");
-  return String(value);
 }
 
 /** Signals, spectra and metrics of a condition and the methods applied to it. */
@@ -100,7 +91,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
   const role = (label: string) => roles[label] ?? "s-6";
   const input = condition.noise ? "Noisy input" : "Input";
 
-  const { panels, errors, lines, adaptation, spectrograms } = useMemo(() => {
+  const { panels, removed, errors, beats, lines, adaptation, spectrograms } = useMemo(() => {
     const roleOf = (label: string) => roles[label] ?? "s-6";
     const showReference = condition.reference !== null && (condition.noise !== null || condition.reference_kind === "paired_recording");
     const panels: WavePanel[] = [];
@@ -112,6 +103,8 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
     panels.push({ label: input, trace: condition.signal, role: SERIES.input });
     lines.push({ label: input, f: condition.signal_psd.f, values: condition.signal_psd.p, role: SERIES.input });
     const errors: WavePanel[] = condition.noise ? [{ label: "Injected noise (error of the unprocessed input)", trace: condition.noise.waveform, role: SERIES.noise }] : [];
+    const removed: WavePanel[] = [];
+    const beats: BeatLine[] = [];
     const adaptation: WavePanel[] = [];
     const spectrograms: { label: string; view: SpectrogramView }[] = [];
     if (showReference && condition.reference_spectrogram) spectrograms.push({ label: "Reference", view: condition.reference_spectrogram });
@@ -119,6 +112,12 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
     for (const method of methods) {
       panels.push({ label: method.label, trace: method.output, role: roleOf(method.label) });
       lines.push({ label: method.label, f: method.output_psd.f, values: method.output_psd.p, role: roleOf(method.label) });
+      removed.push({ label: `${method.label}: input minus output`, trace: method.removed, role: roleOf(method.label) });
+      const beat = method.average_beat;
+      if (beat) {
+        if (beats.length === 0) beats.push({ label: `Reference, median of ${beat.beats} beats`, t: beat.t, y: beat.reference, role: SERIES.reference });
+        beats.push({ label: method.label, t: beat.t, y: beat.output, role: roleOf(method.label) });
+      }
       if (method.residual) errors.push({ label: `${method.label}: output minus reference`, trace: method.residual, role: roleOf(method.label) });
       if (method.output_spectrogram) spectrograms.push({ label: method.label, view: method.output_spectrogram });
       for (const [name, trace] of Object.entries(method.traces)) {
@@ -126,12 +125,14 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
         if (title) adaptation.push({ label: `${method.label}: ${title}`, trace, role: roleOf(method.label), ownScale: name === "weight_norm", axisTitle: name === "weight_norm" ? "Weight norm" : condition.unit === "unknown" ? "Amplitude" : condition.unit });
       }
     }
-    return { panels, errors, lines, adaptation, spectrograms };
+    return { panels, removed, errors, beats, lines, adaptation, spectrograms };
   }, [condition, methods, roles, input]);
 
   const tabs: { value: ResultTab; label: string }[] = [
     { value: "waveforms", label: "Waveforms" },
+    ...(removed.length > 0 ? [{ value: "removed" as const, label: "Removed" }] : []),
     ...(errors.length > 0 && methods.length > 0 ? [{ value: "errors" as const, label: "Error signals" }] : []),
+    ...(beats.length > 0 ? [{ value: "beat" as const, label: "Average beat" }] : []),
     { value: "spectra", label: "Spectra" },
     { value: "spectrograms", label: "Spectrograms" },
     ...(adaptation.length > 0 ? [{ value: "adaptation" as const, label: "Adaptation" }] : []),
@@ -163,6 +164,8 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
         }
       >
         {current === "waveforms" && <WaveformChart {...chart} panels={panels} overlay={overlay} beats={condition.beats_s} />}
+        {current === "removed" && <WaveformChart {...chart} panels={removed} />}
+        {current === "beat" && <BeatChart lines={beats} unit={unit} loading={loading} />}
         {current === "errors" && <WaveformChart {...chart} panels={errors} />}
         {current === "adaptation" && <WaveformChart {...chart} panels={adaptation} />}
         {current === "spectra" && (
@@ -176,7 +179,13 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
           />
         )}
         {current === "spectrograms" && (spectrograms.length > 0 ? <SpectrogramGrid items={spectrograms} unit={unit} loading={loading} /> : <Loading>Computing spectrograms</Loading>)}
-        {current !== "spectra" && current !== "spectrograms" && (
+        {current === "removed" && <p className="mt-2 text-xs text-ink-3">What the method took away. If heartbeats are visible here, it removed part of the ECG or delayed it. This view needs no reference.</p>}
+        {current === "beat" && (
+          <p className="mt-2 text-xs text-ink-3">
+            Median of the normal beats in the evaluation window, each measured from its level just before the QRS complex. A constant delay is removed; its value is the estimated lag. {condition.origin === "synthetic" && "In a synthetic ECG all beats have the same shape, so this shows less variation than real beats have."}
+          </p>
+        )}
+        {current !== "spectra" && current !== "spectrograms" && current !== "beat" && (
           <p className="mt-2 text-xs text-ink-3">
             {note ?? "Every sample is shown."} Drag to zoom, double-click to return to the whole segment.
           </p>
@@ -194,6 +203,7 @@ export function PreviewResults({ preview, loading, range, onRange, tab, onTab, r
               ]}
             />
           </Panel>
+          <ErrorBreakdown methods={methods} roles={roles} unit={unit} />
           <Panel title="Processing" flush>
             {methods.map((method) => (
               <MethodNotes key={method.label} method={method} role={role(method.label)} />

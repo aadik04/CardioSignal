@@ -16,6 +16,7 @@ $s$ is the clean reference, $\hat s$ the signal under test, $e = s-\hat s$. All 
 
 | Metric | Definition | Blind spot |
 |---|---|---|
+| SNR improvement | SNR of the output minus SNR of the input | A smoothed ECG can gain SNR and lose its P waves |
 | SNR | $10\log_{10}\frac{\sum s^2}{\sum e^2}$ | Does not say which part of the beat is damaged |
 | RMSE | $\sqrt{\frac1N\sum e^2}$ | Dominated by the QRS complex |
 | MAE | $\frac1N\sum\lvert e\rvert$ | Dominated by the long quiet intervals |
@@ -24,6 +25,7 @@ $s$ is the clean reference, $\hat s$ the signal under test, $e = s-\hat s$. All 
 | PRDN | $100\sqrt{\sum e^2/\sum(s-\bar s)^2}$ | Restates the SNR, see below |
 | Estimated lag | shift with the largest cross-correlation | One number for a frequency-dependent delay |
 | RMSE after alignment | RMSE after removing that lag | Separates delay from distortion only roughly |
+| RMSE at the ends | RMSE of the parts that the edge exclusion leaves out | Mixes boundary effects with noise that was there anyway |
 | Log-spectral distance | RMS difference of the spectra in dB, 0.5 to 40 Hz | Ignores phase, stresses weak bands |
 | Mean coherence | $\lvert P_{s\hat s}\rvert^2/(P_sP_{\hat s})$, 0.5 to 40 Hz | Not affected by any linear time-invariant filter |
 
@@ -46,6 +48,43 @@ SNR, PRDN and RMSE on one recording are the same information in different units.
 | QRS amplitude change | median relative change of the peak-to-peak amplitude | Residual noise raises the amplitude and can hide flattening |
 
 A denoiser that is good outside and bad inside the QRS region has traded one for the other. Always look at both.
+
+## Shape of the average beat
+
+Single beats are too noisy to measure a P wave. Therefore all **normal** beats in the window are aligned, and their median is taken sample by sample, at the same positions in reference and output. Random noise falls roughly with the square root of the number of beats. What stays is the change that the method makes to *every* beat.
+
+| Metric | Definition |
+|---|---|
+| R peak shift | Position of the R peak, including a delay of the whole output |
+| R amplitude change | Relative change of its height |
+| QRS width change | Change of the full width at half the R amplitude |
+| P and T amplitude change | Relative change of the height of the wave |
+| P-R and R-T interval change | Shift of the P and T peak against the R peak *of the same signal* |
+| ST level change | Change of the median from 80 to 100 ms after the R peak |
+
+Heights count from the isoelectric level, the median from 80 to 50 ms before the R peak. P and T waves are measured on curves smoothed over 40 ms, because the highest sample would otherwise be a noise peak and noise would look like a growing wave.
+
+**Limits**
+
+- QRS width at half height is not the clinical QRS duration, and the ST level at a fixed time is not a clinical ST measurement. The waves are not delineated.
+- The average hides what differs from beat to beat. A method that damages one beat in ten looks harmless here.
+- At least three complete normal beats are needed. Records with abnormal beats only have no average beat.
+- Nothing is reported for a wave that the reference does not show clearly, for example the P wave in atrial fibrillation. Above 100 beats per minute the T wave runs into the next P wave, and neither is measured. The reason appears in place of the value.
+- In the **synthetic ECG all beats are equal**, so its average is unrealistically clean. Real beats vary, and the average of real beats is less certain than these numbers suggest.
+
+## Origin of the remaining error
+
+For added noise $v = \sum_i v_i$ and a linear method $L$, the error splits exactly:
+
+$$
+L(s+v)-s = \underbrace{Ls-s}_{\text{distortion}} + \sum_i\underbrace{Lv_i}_{\text{residue of noise type }i}
+$$
+
+*Filtering Laboratory* shows the RMS of each part, and the CSV export contains them. This tells whether a method fails because it damages the ECG or because it lets a certain noise pass, and which.
+
+- The parts add up as waveforms. Their RMS values do not add up, since the parts can be correlated.
+- For wavelet and adaptive methods **no split exists**. What they do to one component depends on the others. The program then gives the reason and the input levels only. Run one condition per noise type instead, as `mitdb_noise_types.json` does.
+- On measured recordings, *distortion* includes the removal of noise that the recording already contained.
 
 ## With beat annotations only
 

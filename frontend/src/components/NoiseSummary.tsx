@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useWorkspace } from "../hooks/useWorkspace";
+import { useWorkspace, type NoiseBlock } from "../hooks/useWorkspace";
 import type { NoiseConfig } from "../types/api";
 import { NumberField } from "./NumberField";
 import { Checkbox } from "./ui";
@@ -11,14 +11,16 @@ export function describeNoise(noise: NoiseConfig, names: Record<string, string>)
   return `${parts}, ${level}`;
 }
 
+const BLOCKED: Record<NoiseBlock, string> = {
+  stored: "Not available, because noise was already added to this recording. Its clean signal is the reference.",
+  paired: "Not available with a paired clean recording, because this recording already contains the noise.",
+  processed: "Not available for the output of an algorithm, because it is not a clean signal. Choose the original recording.",
+};
+
 /** Noise condition of the laboratories, with the two settings that change most often. */
 export function NoiseSummary() {
-  const { noise, setNoise, noiseEnabled, setNoiseEnabled, seed, setSeed, recording, selection, catalogue } = useWorkspace();
-  const blocked = recording?.has_ground_truth
-    ? "Not available, because noise was already added to this recording. Its clean signal is the reference."
-    : selection?.paired_reference_id
-      ? "Not available with a paired clean recording, because this recording already contains the noise."
-      : null;
+  const { noise, setNoise, noiseEnabled, setNoiseEnabled, seed, setSeed, noiseBlocked, catalogue } = useWorkspace();
+  const blocked = noiseBlocked && BLOCKED[noiseBlocked];
   const names = Object.fromEntries((catalogue?.noise_models ?? []).map((item) => [item.id, item.name]));
   return (
     <div className="space-y-3">

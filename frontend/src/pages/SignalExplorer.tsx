@@ -6,6 +6,7 @@ import { decimationNote, WaveformChart, type WavePanel } from "../charts/Wavefor
 import { OriginTag } from "../components/ConditionSummary";
 import { AddRecordingButton, NoRecording } from "../components/NoRecording";
 import { NumberField } from "../components/NumberField";
+import { ProcessingHistory } from "../components/ProcessingHistory";
 import { SegmentPicker } from "../components/SegmentPicker";
 import { Button, Checkbox, Details, DownloadLink, ErrorNotice, Facts, IconButton, Loading, Notice, PageHeader, Panel, Select, Tabs, Warnings } from "../components/ui";
 import type { TimeRange } from "../hooks/useRange";
@@ -37,7 +38,7 @@ function RecordingDetails({ recording }: { recording: Recording }) {
   const { refreshRecordings } = useWorkspace();
   const { busy, error, run } = useAction();
   const [confirm, setConfirm] = useState(false);
-  const metadata = Object.entries(recording.metadata).filter(([, value]) => value !== null && value !== "" && !(Array.isArray(value) && value.length === 0));
+  const metadata = Object.entries(recording.metadata).filter(([name, value]) => name !== "processing" && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0));
   return (
     <Panel title="Recording" aside={<OriginTag origin={recording.origin} />}>
       <div className="space-y-4">
@@ -50,7 +51,7 @@ function RecordingDetails({ recording }: { recording: Recording }) {
             ...(recording.start_time_s ? ([["First time stamp", `${recording.start_time_s} s in the source; times here count from the first sample`]] as [string, string][]) : []),
             ["Samples", recording.n_samples.toLocaleString()],
             ["Beat annotations", recording.annotations ? `${recording.annotations.beats.toLocaleString()}, from ${recording.annotations.source}` : "None"],
-            ["Source format", recording.source_format.replaceAll("_", " ")],
+            ["Source format", recording.is_processed && recording.source_format === "processing" ? "Output of an algorithm" : recording.source_format.replaceAll("_", " ")],
             ["Dataset", recording.dataset ?? "Not stated"],
             ["Added", dateTime(recording.created_at)],
           ]}
@@ -412,6 +413,7 @@ export function SignalExplorer() {
               )}
             </div>
           </Panel>
+          {recording.is_processed && <ProcessingHistory recording={recording} />}
         </div>
         <div className="min-w-0 space-y-4">
           <Panel title="Segment for the laboratories">

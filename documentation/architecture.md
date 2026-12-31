@@ -32,8 +32,8 @@ The frontend contains no signal processing. It receives display data and exact m
 | `noise_models` | Noise generators, mixing at a controlled SNR and its verification |
 | `filtering`, `wavelets`, `adaptive` | Denoising algorithms |
 | `quality_assessment` | Windowed quality indicators and their screening |
-| `evaluation` | Metrics, beat matching, spectra, statistics |
-| `experiments` | Declarative designs, their execution, noisy recordings |
+| `evaluation` | Metrics, shape of the average beat, beat matching, spectra, statistics |
+| `experiments` | Declarative designs, their execution, origin of errors, noisy and filtered recordings |
 | `visualization` | Display decimation and publication figures |
 | `plugins` | Your own algorithms and noise models |
 
@@ -53,6 +53,16 @@ A chain is as non-causal as its least causal step.
 
 Copy `research_engine/plugins/_template.py`, remove the leading underscore and restart the backend. The API publishes the parameters, and the interface builds the form from them. No other file changes. The same holds for noise models. A plugin that cannot be imported stops the program, because a silently missing method would be worse.
 
+### Filters
+
+| Concern | Module in `filtering` |
+|---|---|
+| Design of each family | `iir.py`, `fir.py` |
+| Parameter checks, application in both modes | `common.py` |
+| Frequency response, phase, delay, measured edges | `response.py` |
+
+Evaluation and metadata do not belong to the filters. They are in `evaluation` and `experiments`, so a new filter gets them without further work. A filter that declares itself `linear` also gets the split of its error by noise type. The declaration is checked: if the parts do not add up, the split is refused.
+
 ## Backend
 
 | Part | Responsibility |
@@ -69,7 +79,7 @@ Experiments run one at a time in a background thread. Expected failures, such as
 | Location | Content |
 |---|---|
 | `datasets/raw/` | Uploaded files, unchanged and read-only |
-| `datasets/processed/` | Samples in physical units, as NPZ. For noisy recordings also the clean signal and the noise |
+| `datasets/processed/` | Samples in physical units, as NPZ. For noisy recordings also the clean signal, the noise and its components |
 | `datasets/metadata/` | Description, provenance and SHA-256 digests, as JSON |
 | `experiments/cardiosignal.sqlite3` | Recordings, experiments, runs, project text |
 | `experiments/results/<id>/` | `results.csv` and `results.json`, written once |
@@ -99,4 +109,7 @@ Long signals are reduced for display to the minimum and maximum of each group of
 | A noisy recording carries its clean signal and noise | A noisy synthetic signal could otherwise pass for its own clean reference |
 | The SNR is measured on the result, not taken from the gain | A check that uses the formula it checks would prove nothing |
 | SQLite and files, no services | Everything runs on one computer and can be copied as a folder |
+| One component for each filter family | The cutoff has another meaning in each, which one shared form would hide |
+| Filtered recordings never serve as reference | The output of an algorithm is not the truth |
+| No error split for nonlinear methods | It does not exist, and an estimate would look like a measurement |
 | Metrics never ranked automatically | They measure different things; see [Evaluation metrics](evaluation_metrics.md) |

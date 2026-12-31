@@ -50,13 +50,13 @@ PhysioNet also asks users to cite the PhysioNet resource itself; the current wor
 2. In *Signal Explorer*, choose *Add recording*, then *WFDB folder*, and enter the path.
 3. Select the records. State the database, so that it is stored with the recording.
 
-Two example designs in `experiments/configurations/` use these databases:
+Three example designs in `experiments/configurations/` use these databases:
 
 ```
 .venv/bin/python experiments/scripts/run_experiment.py experiments/configurations/nstdb_paired.json --data ~/data
 ```
 
-The folder given with `--data` must contain `nstdb/` and `mitdb/`.
+The others are `mitdb_electrode_motion.json` and `mitdb_noise_types.json`. The folder given with `--data` must contain `nstdb/` and `mitdb/`; the last design needs only the second.
 
 To check your copy, compare it with the file `SHA256SUMS.txt` of the database, and run the tests that read the real files:
 

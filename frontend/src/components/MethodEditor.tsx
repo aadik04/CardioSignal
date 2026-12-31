@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { MethodConfig, ReferenceConfig, StepConfig } from "../types/api";
@@ -6,7 +6,7 @@ import { clone, METHOD_PRESETS, newStep, uniqueLabel } from "../utils/defaults";
 import { NumberField } from "./NumberField";
 import { ParameterForm } from "./ParameterForm";
 import { TechnicalNotes } from "./Technical";
-import { Checkbox, Details, IconButton, Notice, Select, TextField } from "./ui";
+import { Button, Checkbox, Details, IconButton, Notice, Select, TextField } from "./ui";
 
 const REFERENCE_HELP: Record<ReferenceConfig["kind"], string> = {
   sinusoid: "A generated sinusoid at the assumed mains frequency. Two filter taps are enough for it.",
@@ -74,7 +74,9 @@ function StepEditor({ step, index, count, onChange, onMove, onRemove, categories
   const [explain, setExplain] = useState(false);
   if (!catalogue) return null;
   const info = catalogue.algorithms.find((item) => item.id === step.algorithm);
-  const options = catalogue.algorithms.filter((item) => !categories || categories.includes(item.category) || item.id === step.algorithm);
+  // Superseded algorithms are offered only where an old configuration already uses them.
+  const options = catalogue.algorithms.filter((item) => item.id === step.algorithm || (item.superseded_by.length === 0 && (!categories || categories.includes(item.category))));
+  const changed = info?.parameters.some((spec) => spec.name in step.parameters && step.parameters[spec.name] !== spec.default) ?? false;
   return (
     <li className="space-y-3 rounded border border-line bg-raised p-3">
       <div className="flex items-end gap-0.5">
@@ -107,7 +109,15 @@ function StepEditor({ step, index, count, onChange, onMove, onRemove, categories
         <>
           <ParameterForm specs={info.parameters} values={step.parameters} onChange={(parameters) => onChange({ ...step, parameters })} explain={explain} />
           {info.requires_reference && <ReferenceEditor value={step.reference ?? null} onChange={(reference) => onChange({ ...step, reference })} />}
-          {info.parameters.length > 0 && <Checkbox label="Explain parameters" checked={explain} onChange={setExplain} />}
+          {info.parameters.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Checkbox label="Explain parameters" checked={explain} onChange={setExplain} />
+              <Button variant="quiet" disabled={!changed} onClick={() => onChange({ ...step, parameters: {} })}>
+                <RotateCcw size={14} aria-hidden />
+                Reset parameters
+              </Button>
+            </div>
+          )}
           <Details summary="Mathematics and limitations">
             <TechnicalNotes doc={info.documentation} version={info.version} />
           </Details>

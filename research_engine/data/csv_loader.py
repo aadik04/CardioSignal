@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -45,6 +46,8 @@ _UNIT_IN_HEADER = re.compile(r"^(?P<name>.*?)[\s_]*[\(\[](?P<unit>[^\)\]]+)[\)\]
 _SYNTHETIC_MARK = re.compile(r"^#\s*origin:\s*synthetic\s*$", re.MULTILINE)
 #: Written by the export of noisy recordings: all noisy channels, then all clean ones, then noise.
 GROUND_TRUTH_MARK = "# layout: noisy, clean, noise"
+#: Written by the export of filtered recordings, followed by their history as JSON.
+PROCESSING_MARK = "# processing: "
 _ORIGIN_MARK = re.compile(r"^#\s*origin:", re.IGNORECASE)
 _MAXIMUM_COMMENTS = 200
 _MISSING = {"", "nan", "na", "n/a", "null", "none", "-"}
@@ -132,6 +135,15 @@ def sampling_frequency_from_time(values: np.ndarray, scale: float = 1.0) -> Samp
     return SamplingEstimate(1.0 / interval, resolution, resolution / span)
 
 
+def _history(text: str) -> dict[str, Any]:
+    """The processing history of an exported file. Damaged text still marks it as processed."""
+    try:
+        history = json.loads(text)
+    except json.JSONDecodeError:
+        history = None
+    return history if isinstance(history, dict) else {"unreadable_history": text[:2000]}
+
+
 def load_csv(
     content: bytes,
     *,
@@ -147,9 +159,10 @@ def load_csv(
     derive the sampling frequency; otherwise ``fs`` is mandatory. If both are available
     they must agree within 0.5 %. The first time stamp is kept as ``start_time_s``.
 
-    Lines beginning with ``#`` are comments and are kept as metadata. Two have a meaning, and
+    Lines beginning with ``#`` are comments and are kept as metadata. Three have a meaning, and
     exports of this program carry them: ``# origin: synthetic`` (without it and without
-    ``origin`` the recording counts as measured), and :data:`GROUND_TRUTH_MARK`.
+    ``origin`` the recording counts as measured), :data:`GROUND_TRUTH_MARK`, and
+    :data:`PROCESSING_MARK`, which keeps a filtered signal from passing as a clean one.
     """
     try:
         text = content.decode("utf-8-sig")
@@ -287,8 +300,12 @@ def load_csv(
         truth = GroundTruth(signals[:, size : 2 * size], signals[:, 2 * size :])
         signals, names, channel_units = signals[:, :size], names[:size], channel_units[:size]
     kept = [line[1:].strip() for line in comments
-            if line != GROUND_TRUTH_MARK and not _ORIGIN_MARK.match(line)]
+            if line != GROUND_TRUTH_MARK and not _ORIGIN_MARK.match(line)
+            and not line.startswith(PROCESSING_MARK)]
     metadata: dict[str, Any] = {}
+    for line in comments:
+        if line.startswith(PROCESSING_MARK):
+            metadata["processing"] = _history(line.removeprefix(PROCESSING_MARK))
     if kept:
         metadata["comments"] = kept[:_MAXIMUM_COMMENTS]
         if len(kept) > _MAXIMUM_COMMENTS:

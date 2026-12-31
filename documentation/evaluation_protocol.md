@@ -4,7 +4,7 @@ A protocol for comparing denoising methods with CardioSignal so that the conclus
 
 ## 1. State one question
 
-Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 18 metrics, several noise levels and several methods, some comparison will look favourable by chance.
+Name the methods, the noise, the range of SNR and **one primary metric**. Everything else is secondary or exploratory. With 28 metrics, several noise levels and several methods, some comparison will look favourable by chance.
 
 A suitable form: *"For recorded electrode motion between 0 and 12 dB (QRS-amplitude definition), does method A give a lower QRS-region RMSE than method B, averaged over recordings?"*
 
@@ -36,6 +36,7 @@ Tune every method with equal effort. A tuned new method against a baseline with 
 - State the SNR definition. The two definitions differ by several dB to about 15 dB on the same signal.
 - Cover the range in which methods fail, not only the range in which they work.
 - Include the condition without added noise. It shows the pure distortion of each method.
+- Include every noise type alone as well as the mixture. A mixture alone does not show which type a nonlinear method handles poorly.
 - Use several seeds per recording. They reduce the random variation within a recording, but they do **not** increase the sample size.
 
 ## 6. Always include the controls

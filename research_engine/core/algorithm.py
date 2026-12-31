@@ -62,6 +62,32 @@ class ProcessingResult:
     elapsed_s: float = 0.0
 
 
+@dataclass(frozen=True)
+class FrequencyMark:
+    """A frequency that the design refers to, and what holds there."""
+
+    frequency_hz: float
+    kind: Literal["cutoff", "notch"]
+    meaning: str
+    #: Gain that the design prescribes there, with the passes of the chosen mode. ``None`` if the
+    #: design does not fix it.
+    level_db: float | None = None
+
+
+@dataclass(frozen=True)
+class DesignFacts:
+    """What a linear filter was designed to be. Measured properties are computed separately."""
+
+    #: Order of one pass as realised: number of poles, or of taps minus one.
+    order: int
+    order_explanation: str
+    #: 2 if the signal passes forward and backward, which squares the magnitude.
+    passes: int
+    marks: tuple[FrequencyMark, ...] = ()
+    #: Further limits that the design promises, as label and value.
+    promises: tuple[tuple[str, str], ...] = ()
+
+
 class Algorithm(ABC):
     """Base class for denoising algorithms.
 
@@ -78,6 +104,12 @@ class Algorithm(ABC):
     doc: ClassVar[AlgorithmDoc]
     requires_reference: ClassVar[bool] = False
     minimum_length: ClassVar[int] = 16
+    #: Whether the output is a linear function of the input, boundaries included. Only then can
+    #: the remaining error be split exactly into distortion and the residue of each noise source.
+    linear: ClassVar[bool] = False
+    #: Components that replace this one. It stays available so that old experiments can be
+    #: repeated, but it is not offered for new ones.
+    superseded_by: ClassVar[tuple[str, ...]] = ()
 
     def resolve(self, params: Mapping[str, Any] | None) -> dict[str, Any]:
         """Merge ``params`` with the defaults and validate their individual ranges."""
@@ -143,6 +175,19 @@ class Algorithm(ABC):
         """
         return None
 
+    def group_delay(
+        self, params: Mapping[str, Any] | None, fs: float, frequencies: FloatArray
+    ) -> FloatArray | None:
+        """Group delay in samples at ``frequencies``, or ``None`` if it is not defined.
+
+        NaN marks a frequency that the filter removes completely, where delay has no meaning.
+        """
+        return None
+
+    def design_facts(self, params: Mapping[str, Any] | None, fs: float) -> DesignFacts | None:
+        """Order, cutoffs and promised limits of a filter with a frequency response."""
+        return None
+
     def describe(self) -> dict[str, Any]:
         """JSON-serialisable description for the API."""
         return {
@@ -151,6 +196,8 @@ class Algorithm(ABC):
             "category": self.category,
             "version": self.version,
             "requires_reference": self.requires_reference,
+            "linear": self.linear,
+            "superseded_by": list(self.superseded_by),
             "parameters": [spec.to_dict() for spec in self.parameters],
             "documentation": self.doc.to_dict(),
         }

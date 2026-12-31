@@ -16,7 +16,7 @@ import { SpectrogramGrid } from "../components/SpectrogramGrid";
 import { Button, Checkbox, ErrorNotice, Loading, Notice, PageHeader, Panel, Tabs, TextField } from "../components/ui";
 import { usePreview } from "../hooks/usePreview";
 import { useAction } from "../hooks/useRequest";
-import { useWorkspace } from "../hooks/useWorkspace";
+import { useWorkspace, type NoiseBlock } from "../hooks/useWorkspace";
 import { api } from "../services/api";
 import type { ConditionView, NoiseDetails, Parameters, Recording, SpectrogramView } from "../types/api";
 import { number, seconds } from "../utils/format";
@@ -200,9 +200,14 @@ function SaveNoisy({ ready }: { ready: boolean }) {
   );
 }
 
+const BLOCKED: Record<NoiseBlock, string> = {
+  stored: "Noise was already added to this recording. It is shown here with its stored clean signal and noise. Choose the original recording to make another noisy version.",
+  paired: "This recording already contains the noise that its paired clean recording lacks. Remove the pairing to add other noise.",
+  processed: "This recording is the output of an algorithm. With added noise it would serve as the clean reference, which it is not. Choose the original recording.",
+};
+
 export function NoiseLab() {
-  const { recording, selection, noise, setNoise, seed, setSeed } = useWorkspace();
-  const blocked = Boolean(recording?.has_ground_truth || selection?.paired_reference_id);
+  const { recording, selection, noise, setNoise, noiseBlocked: blocked, seed, setSeed } = useWorkspace();
   const preview = usePreview(NONE, blocked ? null : noise);
   const [view, setView] = useState<View>("waveforms");
   const unit = recording?.channels[selection?.channel ?? 0]?.unit;
@@ -220,11 +225,7 @@ export function NoiseLab() {
               </Panel>
               {blocked ? (
                 <Panel title="Noise condition">
-                  <Notice>
-                    {recording.has_ground_truth
-                      ? "Noise was already added to this recording. It is shown here with its stored clean signal and noise. Choose the original recording to make another noisy version."
-                      : "This recording already contains the noise that its paired clean recording lacks. Remove the pairing to add other noise."}
-                  </Notice>
+                  <Notice>{BLOCKED[blocked]}</Notice>
                 </Panel>
               ) : (
                 <>

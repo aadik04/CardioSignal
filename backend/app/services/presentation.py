@@ -18,6 +18,7 @@ from research_engine.evaluation import (
     spectrogram,
 )
 from research_engine.experiments import ChainResult, Condition, MethodConfig
+from research_engine.filtering import analyse_response
 from research_engine.visualization import minmax_indices
 
 from ..schemas.requests import SpectrumRequest, View
@@ -161,6 +162,7 @@ def method_view(
     chain: ChainResult,
     before: EvaluationReport,
     after: EvaluationReport,
+    breakdown: dict[str, Any] | None,
     view: View,
 ) -> dict[str, Any]:
     i0, i1 = view_range(condition, view)
@@ -175,6 +177,8 @@ def method_view(
         "status": "completed",
         "output": show(chain.output),
         "output_psd": psd(chain.output, condition.fs),
+        # What was removed needs no reference. Heartbeats in it are a sign of distortion.
+        "removed": show(condition.signal - chain.output),
         # The error signal shows where a method distorts, which no single number does.
         "residual": None if reference is None else show(chain.output - reference),
         "traces": {name: show(values) for name, values in chain.traces.items()},
@@ -190,12 +194,27 @@ def method_view(
         "beat_counts": after.beat_counts,
         "band_powers": after.band_powers,
         "evaluation_window_s": after.window_s,
+        "error_breakdown": breakdown,
+        "average_beat": average_beat_view(after),
     }
     if view.spectrograms:
         result["output_spectrogram"] = spectrogram_view(
             chain.output, condition.fs, condition.bounds[0] / condition.fs, max_columns=300
         )
     return clean(result)
+
+
+def average_beat_view(report: EvaluationReport) -> dict[str, Any] | None:
+    """Both average beats, each measured from its isoelectric level so that they can be overlaid."""
+    if report.average_beats is None:
+        return None
+    reference, output = report.average_beats
+    return {
+        "t": display_numbers(reference.time_s),
+        "reference": display_numbers(reference.values - reference.isoelectric_level()),
+        "output": display_numbers(output.values - output.isoelectric_level()),
+        "beats": reference.beats,
+    }
 
 
 def failed_method(label: str, error: EngineError) -> dict[str, Any]:
@@ -222,28 +241,37 @@ def spectrum_view(
     return clean(result)
 
 
-def response_view(method: MethodConfig, fs: float, n_points: int = 1024) -> dict[str, Any]:
+def response_view(method: MethodConfig, fs: float) -> dict[str, Any]:
     """Combined frequency response of a chain, or the reason why none exists."""
-    # Half-open grid: 0 Hz and Nyquist are avoided because phase is undefined at exact zeros.
-    frequencies = (np.arange(n_points) + 0.5) * fs / 2 / n_points
-    total = np.ones(n_points, dtype=np.complex128)
-    for step in method.steps:
-        algorithm = ALGORITHMS.get(step.algorithm)
-        response = algorithm.frequency_response(step.parameters, fs, frequencies)
-        if response is None:
-            return {"label": method.label, "available": False,
-                    "reason": f"{algorithm.name} is signal-dependent, not a linear "
-                              "time-invariant filter, so it has no fixed frequency response."}
-        total = total * response
-    magnitude = np.abs(total)
-    with np.errstate(divide="ignore"):
-        decibel = 20 * np.log10(magnitude)
+    steps = [(ALGORITHMS.get(step.algorithm), step.parameters) for step in method.steps]
+    analysis = analyse_response(steps, fs)
+    if analysis is None:
+        name = next(algorithm.name for algorithm, params in steps
+                    if algorithm.frequency_response(params, fs, np.array([fs / 8])) is None)
+        return {"label": method.label, "available": False,
+                "reason": f"{name} is signal-dependent, not a linear time-invariant filter, so it "
+                          "has no fixed frequency response."}
+    delay = analysis.group_delay_ms
     return clean({
         "label": method.label,
         "available": True,
-        "f": display_numbers(frequencies),
-        "magnitude_db": [round(max(v, -200.0), 3) for v in decibel.tolist()],
-        "phase_deg": display_numbers(np.degrees(np.unwrap(np.angle(total)))),
+        "f": display_numbers(analysis.frequencies),
+        # A gain of zero has no finite level; -200 dB stands for it.
+        "magnitude_db": [round(max(v, -200.0), 3) for v in analysis.magnitude_db.tolist()],
+        "phase_deg": display_numbers(analysis.phase_deg),
+        "group_delay_ms": None if delay is None else display_numbers(delay),
+        "designs": [
+            {"name": item.name, "order": item.facts.order,
+             "order_explanation": item.facts.order_explanation, "passes": item.facts.passes,
+             "marks": [asdict(mark) for mark in item.facts.marks],
+             "promises": [{"label": label, "value": value}
+                          for label, value in item.facts.promises]}
+            for item in analysis.designs
+        ],
+        "half_power_hz": analysis.half_power_hz,
+        "peak_gain_db": round(analysis.peak_gain_db, 4),
+        "qrs_delay_ms": analysis.qrs_delay_ms,
+        "qrs_delay_variation_ms": analysis.qrs_delay_variation_ms,
     })
 
 

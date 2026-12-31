@@ -39,7 +39,7 @@ $$
 H_{\text{eff}}(f) = |H(f)|^2 .
 $$
 
-The attenuation in dB doubles, and a cutoff defined at −3 dB becomes the −6 dB point. The method needs the future of the signal, so it says nothing about real-time performance. The interface always labels the two modes and plots the effective response.
+The attenuation in dB doubles, and a cutoff defined at −3 dB becomes the −6 dB point. The method needs the future of the signal, so it says nothing about real-time performance. The interface always labels the two modes and plots the effective response. [Fixed and wavelet filters](algorithms.md) treats both modes and the assumptions at the ends in detail.
 
 **Stability.** IIR filters are designed and run as second-order sections. A design whose largest pole magnitude $r$ reaches 1 is rejected.
 

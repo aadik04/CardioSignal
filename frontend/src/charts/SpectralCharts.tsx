@@ -1,4 +1,4 @@
-import type { Data, Layout } from "plotly.js";
+import type { Data, Layout, Shape } from "plotly.js";
 import { useMemo } from "react";
 import { useTheme } from "../hooks/useTheme";
 import type { ResponseView, Spectrogram } from "../types/api";
@@ -105,29 +105,69 @@ export function SpectrogramChart({ data: gram, unit, loading, height = 380, peak
   return <Plot data={data} layout={layout} height={height} loading={loading} label="Spectrogram" />;
 }
 
-/** Magnitude and phase of linear filters as two aligned panels. */
-export function ResponseChart({ responses, roles, loading, nyquist }: { responses: ResponseView[]; roles: string[]; loading?: boolean; nyquist: number }) {
+export type FrequencyScale = "linear" | "log";
+export type GainScale = "full" | "passband";
+
+/** Magnitude, phase and group delay of linear filters as three aligned panels. */
+export function ResponseChart({ responses, roles, loading, nyquist, frequency = "linear", gain = "full" }: {
+  responses: ResponseView[];
+  roles: string[];
+  loading?: boolean;
+  nyquist: number;
+  frequency?: FrequencyScale;
+  /** The passband range shows ripple, which is invisible over 80 dB. */
+  gain?: GainScale;
+}) {
   const theme = useTheme();
   const { data, layout } = useMemo(() => {
     const data: Data[] = [];
+    const marks: Partial<Shape>[] = [];
     let shown = 0;
+    let peak = 0;
     responses.forEach((response, index) => {
       if (!response.available) return;
       shown += 1;
+      peak = Math.max(peak, response.peak_gain_db);
       const line = { color: colour(roles[index] ?? "s-6"), width: 1.75 };
-      const name = escapeText(response.label);
-      data.push({ type: "scatter", mode: "lines", x: response.f, y: response.magnitude_db, name, line, hovertemplate: "%{y:.2f} dB" });
-      data.push({ type: "scatter", mode: "lines", x: response.f, y: response.phase_deg, name, line, showlegend: false, yaxis: "y2", hovertemplate: "%{y:.1f}\u00b0" });
+      const common = { type: "scatter", mode: "lines", x: response.f, name: escapeText(response.label), line } as const;
+      data.push({ ...common, y: response.magnitude_db, hovertemplate: "%{y:.2f} dB" });
+      data.push({ ...common, y: response.phase_deg, showlegend: false, yaxis: "y2", hovertemplate: "%{y:.1f}\u00b0" });
+      if (response.group_delay_ms) data.push({ ...common, y: response.group_delay_ms, showlegend: false, yaxis: "y3", hovertemplate: "%{y:.2f} ms" });
+      for (const mark of response.designs.flatMap((design) => design.marks))
+        marks.push({
+          type: "line",
+          xref: "x",
+          yref: "paper",
+          x0: mark.frequency_hz,
+          x1: mark.frequency_hz,
+          y0: 0,
+          y1: 1,
+          line: { ...line, width: 1, dash: mark.kind === "notch" ? "dash" : "dot" },
+          opacity: 0.55,
+          layer: "below",
+        });
     });
+    const log = frequency === "log";
+    // Three decades reach below every usual high-pass cutoff.
+    const lowest = Math.max(0.01, nyquist / 1e4);
     const layout: Partial<Layout> = {
       ...baseLayout(),
       hovermode: "x unified",
       showlegend: shown > 1,
       margin: { l: 72, r: 16, t: shown > 1 ? 34 : 12, b: 44 },
-      xaxis: { ...axis("Frequency (Hz)"), range: [0, nyquist], anchor: "y2", hoverformat: ".2f" },
-      yaxis: { ...axis("Magnitude (dB)"), domain: [0.44, 1], range: [-80, 5] },
-      yaxis2: { ...axis("Phase (\u00b0)"), domain: [0, 0.34] },
+      xaxis: {
+        ...axis("Frequency (Hz)"),
+        type: log ? "log" : "linear",
+        range: log ? [Math.log10(lowest), Math.log10(nyquist)] : [0, nyquist],
+        ...(log ? { dtick: 1 } : {}),
+        anchor: "y3",
+        hoverformat: ".3~f",
+      },
+      yaxis: { ...axis("Magnitude (dB)"), domain: [0.54, 1], range: [gain === "full" ? -80 : -4, Math.max(gain === "full" ? 5 : 1, peak + (gain === "full" ? 2 : 0.5))] },
+      yaxis2: { ...axis("Phase (\u00b0)"), domain: [0.27, 0.48] },
+      yaxis3: { ...axis("Delay (ms)"), domain: [0, 0.21] },
       shapes: [
+        ...marks,
         {
           type: "line",
           xref: "paper",
@@ -143,6 +183,6 @@ export function ResponseChart({ responses, roles, loading, nyquist }: { response
     (layout as Record<string, unknown>).hoversubplots = "axis";
     return { data, layout };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [responses, roles, nyquist, theme]);
-  return <Plot data={data} layout={layout} height={400} loading={loading} label="Frequency response" />;
+  }, [responses, roles, nyquist, frequency, gain, theme]);
+  return <Plot data={data} layout={layout} height={540} loading={loading} label="Frequency response: magnitude, phase and group delay" />;
 }

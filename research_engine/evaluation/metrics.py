@@ -46,6 +46,12 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
                "Power of the reference relative to the total error.",
                "The error includes waveform distortion as well as residual noise. SNR does not "
                "say which part of the beat was damaged."),
+    MetricSpec("snr_improvement_db", "SNR improvement", "dB", "higher", "reference",
+               r"\mathrm{SNR}_{out} - \mathrm{SNR}_{in}",
+               "SNR of the output minus SNR of the unprocessed input.",
+               "Negative values mean that the method added more distortion than it removed noise. "
+               "The improvement depends on the input: a method that helps at 0 dB can harm at "
+               "20 dB."),
     MetricSpec("rmse", "RMSE", "signal", "lower", "reference",
                r"\sqrt{\tfrac1N\sum e^2}",
                "Typical error magnitude in signal units.",
@@ -73,12 +79,18 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
     MetricSpec("lag_ms", "Estimated lag", "ms", "zero", "reference",
                r"\arg\max_k \sum_n s[n]\,\hat s[n+k]",
                "Delay of the output relative to the reference (positive means late), found "
-               "within 500 ms at a resolution of one sample.",
+               "within 500 ms of the delay that the method is known to have, if any, at a "
+               "resolution of one sample.",
                "A single number cannot describe a delay that varies with frequency."),
     MetricSpec("rmse_aligned", "RMSE after alignment", "signal", "lower", "reference",
                r"\sqrt{\tfrac{1}{N'}\sum (s[n] - \hat s[n+k^*])^2}",
                "RMSE after removing the estimated lag, which separates delay from distortion.",
                "Equals RMSE when the lag is zero. Useful mainly for causal filters."),
+    MetricSpec("edge_rmse", "RMSE at the ends", "signal", "lower", "reference",
+               r"\sqrt{\operatorname{mean}_{n \notin \text{window}} e^2}",
+               "RMSE in the parts at both ends that all other metrics exclude. Compared with the "
+               "RMSE it shows boundary and start-up artifacts.",
+               "Contains residual noise as well, and refers to a short time."),
     MetricSpec("log_spectral_distance_db", "Log-spectral distance", "dB", "lower", "reference",
                r"\sqrt{\operatorname{mean}_{0.5\text{–}40\,\mathrm{Hz}}"
                r"\bigl(10\log_{10} P_s/P_{\hat s}\bigr)^2}",
@@ -103,7 +115,53 @@ METRICS: dict[str, MetricSpec] = {spec.id: spec for spec in (
                r"100\,\operatorname{median}_k\!\left(\frac{A_{pp}(\hat s,k)}{A_{pp}(s,k)}-1"
                r"\right)",
                "Median change of the QRS peak-to-peak amplitude. Negative means flattened.",
-               "Residual noise raises peak-to-peak values, so noise can mask attenuation."),
+               "Residual noise raises peak-to-peak values, so noise can mask attenuation. Measured "
+               "at the reference beats, so it is meaningless for an output delayed by 50 ms or "
+               "more. The R amplitude change has neither problem."),
+    MetricSpec("r_shift_ms", "R peak shift", "ms", "zero", "reference+beats",
+               r"t_R(\hat s) - t_R(s)",
+               "Shift of the R peak in the average beat, delay included. Positive means late.",
+               "Measured on the average of all normal beats, so changes of single beats do not "
+               "show."),
+    MetricSpec("r_amplitude_change_percent", "R amplitude change", "%", "zero",
+               "reference+beats",
+               r"100\left(\frac{A_R(\hat s)}{A_R(s)}-1\right)",
+               "Change of the R peak height above the isoelectric level, in the average beat. "
+               "Negative means flattened.",
+               "A constant delay does not count. Single beats may change more than the average."),
+    MetricSpec("qrs_width_change_ms", "QRS width change", "ms", "zero", "reference+beats",
+               r"w_{1/2}(\hat s) - w_{1/2}(s)",
+               "Change of the width of the R wave at half its height, in the average beat. "
+               "Positive means smeared.",
+               "This is not the clinical QRS duration from onset to offset."),
+    MetricSpec("p_amplitude_change_percent", "P amplitude change", "%", "zero",
+               "reference+beats",
+               r"100\left(\frac{A_P(\hat s)}{A_P(s)}-1\right)",
+               "Change of the P wave height above the isoelectric level, in the average beat.",
+               "The P wave is small. With few beats or strong noise the value is uncertain."),
+    MetricSpec("p_shift_ms", "P-R interval change", "ms", "zero", "reference+beats",
+               r"\Delta(t_P - t_R)",
+               "Change of the time from the P peak to the R peak, in the average beat. Negative "
+               "means that the P wave moved away from the R peak.",
+               "A constant delay does not count. The broad peak makes the value less precise than "
+               "one sample."),
+    MetricSpec("t_amplitude_change_percent", "T amplitude change", "%", "zero",
+               "reference+beats",
+               r"100\left(\frac{A_T(\hat s)}{A_T(s)}-1\right)",
+               "Change of the T wave height above the isoelectric level, in the average beat.",
+               "Counts the largest deflection only, not the shape of the wave."),
+    MetricSpec("t_shift_ms", "R-T interval change", "ms", "zero", "reference+beats",
+               r"\Delta(t_T - t_R)",
+               "Change of the time from the R peak to the T peak, in the average beat. Positive "
+               "means that the T wave came later.",
+               "A constant delay does not count. This is not the QT interval, which ends at the "
+               "end of the T wave."),
+    MetricSpec("st_level_change", "ST level change", "signal", "zero", "reference+beats",
+               r"\Delta\,\operatorname{median}_{80\text{–}100\,\mathrm{ms}}",
+               "Change of the level 80 to 100 ms after the R peak against the isoelectric level, "
+               "in the average beat. High-pass filters can cause it.",
+               "The interval is fixed, so with wide QRS complexes it does not lie in the ST "
+               "segment. Not a clinical measurement."),
     MetricSpec("qrs_sensitivity", "QRS sensitivity", "", "higher", "beats",
                r"\frac{TP}{TP+FN}", "Fraction of reference beats that were detected.",
                "Depends on the detector as well as on the signal."),
@@ -129,18 +187,26 @@ def apply_dc(x: FloatArray, mode: DcMode) -> FloatArray:
     return x - x.mean() if mode == "remove_mean" else x
 
 
-def estimate_lag(reference: FloatArray, test: FloatArray, max_lag: int) -> int:
-    """Lag in samples that maximises the cross-correlation of mean-removed signals."""
+def estimate_lag(
+    reference: FloatArray, test: FloatArray, max_lag: int, expected: int = 0
+) -> int:
+    """Lag in samples that maximises the cross-correlation of mean-removed signals.
+
+    The search covers ``max_lag`` on either side of ``expected``. An ECG is nearly periodic, so a
+    delay close to one RR interval would otherwise be mistaken for no delay at all.
+    """
     a, b = reference - reference.mean(), test - test.mean()
     if not np.any(a) or not np.any(b):
         return 0
     correlation = sps.correlate(b, a, mode="full", method="fft")
     lags = sps.correlation_lags(b.size, a.size, mode="full")
-    inside = np.abs(lags) <= max_lag
+    inside = np.abs(lags - expected) <= max_lag
+    if not inside.any():
+        return 0
     # Rounding inside the FFT could prefer a neighbour of an exact tie; favour the smallest lag.
     values, candidates = correlation[inside], lags[inside]
     best = candidates[values >= values.max() * (1 - 1e-12)] if values.max() > 0 else candidates[:0]
-    return int(best[np.argmin(np.abs(best))]) if best.size else 0
+    return int(best[np.argmin(np.abs(best - expected))]) if best.size else 0
 
 
 def error_signal(reference: FloatArray, test: FloatArray, dc_mode: DcMode) -> FloatArray:
@@ -150,12 +216,14 @@ def error_signal(reference: FloatArray, test: FloatArray, dc_mode: DcMode) -> Fl
 
 
 def waveform_metrics(
-    reference: FloatArray, test: FloatArray, fs: float, dc_mode: DcMode = "remove_mean"
+    reference: FloatArray, test: FloatArray, fs: float, dc_mode: DcMode = "remove_mean",
+    expected_lag: int = 0,
 ) -> dict[str, float | None]:
     """Sample-by-sample comparison with a true reference.
 
     A value is ``None`` where the metric is mathematically undefined, for example the SNR of an
-    error-free output (infinite) or the correlation of a constant.
+    error-free output (infinite) or the correlation of a constant. ``expected_lag`` is the constant
+    delay in samples that the method is known to have.
     """
     if reference.shape != test.shape:
         raise InvalidSignalError("Reference and test signals differ in length.")
@@ -172,7 +240,9 @@ def waveform_metrics(
     correlation = (
         float(np.sum((reference - reference.mean()) * centred)) / spread if spread > 0 else None
     )
-    lag = estimate_lag(reference, test, min(round(0.5 * fs), reference.size // 4))
+    # Alignment needs an overlap of at least a quarter of the window.
+    known = expected_lag if abs(expected_lag) <= reference.size // 2 else 0
+    lag = estimate_lag(reference, test, min(round(0.5 * fs), reference.size // 4), known)
     if lag >= 0:
         a, b = reference[: reference.size - lag], test[lag:]
     else:

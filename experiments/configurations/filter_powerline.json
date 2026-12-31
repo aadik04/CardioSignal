@@ -1,0 +1,170 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 66 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 66,
+        "seed": 2
+      }
+    },
+    "Model 74 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 74,
+        "seed": 3
+      }
+    },
+    "Model 82 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 82,
+        "seed": 4
+      }
+    },
+    "Model 90 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 90,
+        "seed": 5
+      }
+    }
+  },
+  "experiment": {
+    "name": "Power-line interference: notch filters",
+    "description": "How narrow can a notch be if the mains frequency is steady, and if it drifts? The band-stop filter is a wider alternative. The low-pass filter shows the price of removing 60 Hz together with everything above 40 Hz. High-pass filters are left out because they pass 60 Hz. Wavelet thresholding is left out because its bands are too wide to separate 60 Hz from the QRS complex. Model signals only: every beat has the same shape, so the results check the methods and say nothing about variability between beats or patients.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 66 bpm"
+      },
+      {
+        "recording_id": "Model 74 bpm"
+      },
+      {
+        "recording_id": "Model 82 bpm"
+      },
+      {
+        "recording_id": "Model 90 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Steady 60 Hz, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline",
+            "parameters": {
+              "frequency_deviation_hz": 0,
+              "deviation_period_s": 20
+            }
+          }
+        ]
+      },
+      {
+        "label": "60 Hz drifting by ±0.5 Hz, 6 dB",
+        "target_snr_db": 6,
+        "components": [
+          {
+            "type": "powerline",
+            "parameters": {
+              "frequency_deviation_hz": 0.5,
+              "deviation_period_s": 20
+            }
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Notch, Q 5",
+        "steps": [
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60,
+              "quality": 5
+            }
+          }
+        ]
+      },
+      {
+        "label": "Notch, Q 30",
+        "steps": [
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60,
+              "quality": 30
+            }
+          }
+        ]
+      },
+      {
+        "label": "Notch, Q 100",
+        "steps": [
+          {
+            "algorithm": "notch",
+            "parameters": {
+              "frequency_hz": 60,
+              "quality": 100
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth band-stop 57 to 63 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandstop",
+              "low_hz": 57,
+              "high_hz": 63,
+              "order": 2
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth low-pass 40 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    }
+  }
+}

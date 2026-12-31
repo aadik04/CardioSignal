@@ -64,6 +64,25 @@ def run_record(result: RunResult) -> dict[str, Any]:
     })
 
 
+def _noise_columns(run: dict[str, Any]) -> dict[str, Any]:
+    """Every noise component of a run, and what the method left of each type.
+
+    The residues exist for linear methods only, see :mod:`research_engine.experiments.attribution`.
+    """
+    details = next((step["components"] for step in run.get("provenance", [])
+                    if step["operation"] in ("add_noise", "use_stored_noise")), None)
+    breakdown = run.get("error_breakdown") or {"distortion_rms": None, "sources": []}
+    columns: dict[str, Any] = {
+        "noise_types": "+".join(source["type"] for source in breakdown["sources"]) or None,
+        "noise_components": json.dumps(details) if details else None,
+        "distortion_rms": breakdown["distortion_rms"],
+    }
+    for source in breakdown["sources"]:
+        columns[f"noise_rms_{source['type']}"] = source["input_rms"]
+        columns[f"residue_rms_{source['type']}"] = source["output_rms"]
+    return columns
+
+
 class ExperimentService:
     """Runs experiments one at a time in a background thread."""
 
@@ -261,7 +280,7 @@ class ExperimentService:
             raise ConflictError("The run failed, so it has no output signal.")
         config, spec = self._spec(experiment_id, run_index)
         condition, before = self._condition(config, spec)
-        result, chain = execute_run(condition, spec, config.evaluation, before)
+        result, chain, _ = execute_run(condition, spec, config.evaluation, before)
         return condition, chain, result.output_digest == stored["output_digest"]
 
     def _run(self, experiment_id: str, run_index: int) -> dict[str, Any]:
@@ -288,15 +307,12 @@ class ExperimentService:
             if run is None:
                 continue
             try:
-                result, chain = execute_run(condition, other, config.evaluation, before)
+                result, chain, after = execute_run(condition, other, config.evaluation, before)
             except EngineError as error:
                 views.append(failed_method(other.method.label, error) | {"run_index": other.index})
                 continue
-            after = EvaluationReport(
-                result.output_metrics, result.unavailable, condition.reference_kind,
-                result.window_s or (0.0, 0.0), result.beat_counts, result.band_powers,
-            )
-            shown = method_view(condition, other.method, chain, before, after, view)
+            shown = method_view(condition, other.method, chain, before, after,
+                                result.error_breakdown, view)
             # The stored duration is the measurement; recomputation times differ.
             shown |= {"run_index": other.index, "elapsed_s": run["elapsed_s"],
                       "reproduced": result.output_digest == run["output_digest"]}
@@ -361,8 +377,10 @@ class ExperimentService:
         identical, largest, mismatches = 0, 0.0, []
         for index in shared:
             a, b = first[index], second[index]
-            if a["status"] == b["status"] and a["output_digest"] == b["output_digest"] and (
-                a["output_metrics"] == b["output_metrics"]
+            # Later versions compute more metrics. Only those that both runs have can differ.
+            common = set(a["output_metrics"]) & set(b["output_metrics"])
+            if a["status"] == b["status"] and a["output_digest"] == b["output_digest"] and all(
+                a["output_metrics"][name] == b["output_metrics"][name] for name in common
             ):
                 identical += 1
                 continue
@@ -410,17 +428,22 @@ class ExperimentService:
                  self._recordings.describe(selection["recording_id"])["name"]
                  for selection in experiment["config"]["recordings"]}
         metrics = experiment["config"]["evaluation"]["metrics"] or list(METRICS)
+        runs = self._store.runs(experiment_id)
+        kinds = sorted({source["type"] for run in runs
+                        for source in (run.get("error_breakdown") or {}).get("sources", [])})
         columns = [
             "experiment_id", "run_index", "recording_id", "recording_name", "channel", "start_s",
             "end_s", "noise_label", "target_snr_db", "snr_definition", "seed", "method", "status",
             "error", "reference_kind", "processing_class", "uses_privileged_reference",
+            "noise_types", "noise_components", "distortion_rms",
+            *(f"noise_rms_{kind}" for kind in kinds), *(f"residue_rms_{kind}" for kind in kinds),
             *(f"input_{name}" for name in metrics), *(f"output_{name}" for name in metrics),
             "elapsed_s", "input_digest", "output_digest",
         ]
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, columns, lineterminator="\n")
         writer.writeheader()
-        for run in self._store.runs(experiment_id):
+        for run in runs:
             condition = noise.get(run["noise_label"], {})
             scaled = condition.get("level_mode") == "snr"
             writer.writerow({
@@ -441,6 +464,7 @@ class ExperimentService:
                 "reference_kind": run["reference_kind"],
                 "processing_class": run["processing_class"],
                 "uses_privileged_reference": run["uses_privileged_reference"],
+                **_noise_columns(run),
                 **{f"input_{name}": run["input_metrics"].get(name) for name in metrics},
                 **{f"output_{name}": run["output_metrics"].get(name) for name in metrics},
                 "elapsed_s": run["elapsed_s"],
@@ -459,6 +483,11 @@ class ExperimentService:
             input=condition.signal, output=chain.output,
             reference=condition.reference if condition.reference is not None else empty,
             noise=condition.noise.noise if condition.noise else empty,
+            # One row per component, named in the same order.
+            noise_components=np.stack(condition.noise.components) if condition.noise else empty,
+            noise_component_types=np.array(
+                [detail["type"] for detail in condition.noise.details] if condition.noise else [],
+                dtype="U64"),
             beats=condition.beats if condition.beats is not None else empty,
             identical_to_original_run=reproduced,
         )

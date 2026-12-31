@@ -49,7 +49,7 @@ After editing Python files, restart the backend. After editing the interface, ru
 
 1. *Signal Explorer*, *Add recording*: generate a synthetic ECG or import your own file.
 2. *Noise Laboratory*: define noise and its SNR.
-3. *Filtering Laboratory*: compare up to six methods.
+3. *Filtering Laboratory*: compare up to six methods, inspect their frequency response and save a filtered copy.
 4. *Experiment Center*: run them on several recordings, noise levels and seeds.
 5. *Results and Comparisons*: statistics, signals, figures and exports.
 
@@ -72,6 +72,9 @@ Nothing is downloaded automatically. [Datasets](documentation/datasets.md) descr
 |---|---|
 | `synthetic_mixed_noise.json` | Synthetic, works immediately |
 | `adaptive_mains_cancellation.json` | Synthetic, works immediately |
+| `filter_baseline_wander.json`, `filter_powerline.json`, `filter_muscle_noise.json` | Synthetic. Suitable filters for one kind of noise |
+| `filter_fir_iir.json`, `filter_causal_zero_phase.json` | Synthetic. Filter families and processing modes |
+| `mitdb_noise_types.json` | Needs MITDB |
 | `mitdb_electrode_motion.json` | Needs MITDB and NSTDB |
 | `nstdb_paired.json` | Needs MITDB and NSTDB |
 
@@ -131,9 +134,12 @@ The engine is independent of the interface and can be used from scripts and note
 | CSV and WFDB import with checks, synthetic ECG with adjustable waves, visualisation | Implemented |
 | Five noise models and recorded noise, verified SNR | Implemented |
 | Noisy recordings stored with their clean signal and noise | Implemented |
-| Butterworth, Chebyshev, elliptic, Bessel, FIR, notch, wavelet filters | Implemented |
+| Butterworth, Chebyshev I and II, elliptic, Bessel, FIR, notch, wavelet filters, causal and offline | Implemented |
+| Frequency response with phase, delay and measured edges | Implemented |
+| Filtered recordings stored with their history | Implemented |
+| Origin of the error by noise type, for linear methods | Implemented |
 | LMS, NLMS, RLS with four kinds of reference | Implemented |
-| 18 metrics, paired statistics | Implemented |
+| 28 metrics including the shape of the average beat, paired statistics | Implemented |
 | Signal-quality indicators, user-defined rules, screening | Implemented |
 | Experiments, repetition, verification, export | Implemented |
 | Check with real recordings | Done with NSTDB and MITDB 1.0.0: import, pairing and stated SNRs. See [datasets.md](documentation/datasets.md) |
@@ -146,7 +152,8 @@ The engine is independent of the interface and can be used from scripts and note
 - The synthetic ECG has the same shape in every beat and no arrhythmias. Results on it are checks of a method, not evidence about patients.
 - On real recordings with added noise, the noise already present counts as signal.
 - Beat metrics judge denoiser and beat detector together. Only one detector is available.
-- P and T waves are not delineated, so there are no errors of intervals or ST level.
+- Wave shapes are measured on the average beat only. Waves are not delineated, so there are no clinical intervals.
+- For wavelet and adaptive methods, the remaining error cannot be split by noise type. Test each type alone.
 - Multi-segment WFDB records, records with several sampling frequencies, EDF and DICOM cannot be imported.
 - Experiments run one at a time in one process. A design is limited to 5000 runs.
 - Bit-identical repetition can be expected on the same computer with the same versions, not across processors.

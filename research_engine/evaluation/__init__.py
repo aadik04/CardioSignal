@@ -1,6 +1,7 @@
 """Quantitative evaluation."""
 
 from .metrics import METRICS, MetricSpec, estimate_lag, waveform_metrics
+from .morphology import AverageBeat, average_beat, compare_average_beats
 from .qrs import QrsComparison, compare_beats, detect_qrs, match_beats
 from .report import (
     REFERENCE_EXPLANATIONS,
@@ -22,9 +23,11 @@ from .spectral import (
 from .statistics import Observation, PairedComparison, Summary, compare_to_baseline, summarise
 
 __all__ = [
-    "METRICS", "REFERENCE_EXPLANATIONS", "EvaluationConfig", "EvaluationReport", "MetricSpec",
+    "METRICS", "REFERENCE_EXPLANATIONS", "AverageBeat", "EvaluationConfig", "EvaluationReport",
+    "MetricSpec",
     "Observation", "PairedComparison", "QrsComparison", "ReferenceKind", "Spectrogram",
-    "Spectrum", "Summary", "amplitude_spectrum", "band_power", "compare_beats",
+    "Spectrum", "Summary", "amplitude_spectrum", "average_beat", "band_power",
+    "compare_average_beats", "compare_beats",
     "compare_to_baseline", "detect_qrs", "estimate_lag", "evaluate", "evaluation_window",
     "match_beats", "mean_coherence", "power_spectral_density", "spectrogram", "summarise",
     "waveform_metrics",

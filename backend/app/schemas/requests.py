@@ -30,6 +30,17 @@ class NoisyRequest(Request):
     seed: int = Field(default=1, ge=0, lt=2**32)
 
 
+class ProcessedRequest(Request):
+    """A method whose output is to be stored as a recording of its own."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    selection: RecordingSelection
+    method: MethodConfig
+    noise: NoiseConfig | None = None
+    seed: int = Field(default=1, ge=0, lt=2**32)
+    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+
+
 class DirectoryRequest(Request):
     directory: str = Field(min_length=1, max_length=4096)
 

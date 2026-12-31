@@ -10,6 +10,12 @@ export const DIRECTION: Record<MetricInfo["better"], string> = {
   zero: "closer to 0 is better",
 };
 
+const GROUPS: Record<MetricInfo["requires"], string> = {
+  reference: "Error against the reference",
+  "reference+beats": "Shape of the beats",
+  beats: "Beat detection",
+};
+
 export interface MetricColumn {
   label: string;
   values: Metrics;
@@ -68,10 +74,17 @@ export function MetricTable({ columns, unit }: { columns: MetricColumn[]; unit: 
             </tr>
           </thead>
           <tbody>
-            {metrics.map((metric) => {
+            {metrics.map((metric, index) => {
               const metricUnit = unitLabel(metric.unit, unit);
               return (
                 <Fragment key={metric.id}>
+                  {metric.requires !== metrics[index - 1]?.requires && (
+                    <tr className="border-b border-line/60">
+                      <th scope="colgroup" colSpan={columns.length + 2} className="pt-3 pr-4 pb-1 pl-4 text-left text-xs font-medium text-ink-2">
+                        {GROUPS[metric.requires]}
+                      </th>
+                    </tr>
+                  )}
                   <tr className="border-b border-line/60">
                     <th scope="row" className="py-1.5 pr-4 pl-4 text-left font-normal">
                       <button type="button" aria-expanded={open === metric.id} onClick={() => setOpen(open === metric.id ? null : metric.id)} className="text-left underline decoration-line-strong decoration-dotted underline-offset-4 hover:text-accent">

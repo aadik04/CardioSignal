@@ -7,7 +7,12 @@ from typing import Any
 from fastapi import APIRouter
 
 from research_engine.core import EngineError
-from research_engine.experiments import build_condition, evaluate_signal, process_and_evaluate
+from research_engine.experiments import (
+    attribute_error,
+    build_condition,
+    evaluate_signal,
+    process_and_evaluate,
+)
 from research_engine.quality_assessment import (
     SCREENING_CAUTIONS,
     confusion,
@@ -23,7 +28,7 @@ from ..schemas.requests import (
     SpectrumRequest,
     View,
 )
-from ..schemas.responses import PreviewOut, SpectrumOut
+from ..schemas.responses import NoResponseOut, PreviewOut, ResponseOut, SpectrumOut
 from ..services.presentation import (
     clean,
     condition_view,
@@ -57,16 +62,17 @@ def preview(body: PreviewRequest, services: ServicesDep) -> dict[str, Any]:
     for method in body.methods:
         try:
             chain, after = process_and_evaluate(condition, method, body.evaluation)
+            breakdown = attribute_error(condition, method, chain, body.evaluation)
         except EngineError as error:
             result["methods"].append(failed_method(method.label, error))
         else:
             result["methods"].append(
-                method_view(condition, method, chain, before, after, body.view)
+                method_view(condition, method, chain, before, after, breakdown, body.view)
             )
     return result
 
 
-@router.post("/response")
+@router.post("/response", response_model=list[ResponseOut | NoResponseOut])
 def response(body: ResponseRequest) -> list[dict[str, Any]]:
     """Frequency responses, where they exist."""
     views = []

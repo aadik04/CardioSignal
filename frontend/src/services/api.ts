@@ -121,6 +121,8 @@ export const api = {
     post<Recording>("/recordings/synthetic", { parameters, name }),
   createNoisy: (body: { selection: Selection; noise: NoiseConfig; seed: number; name: string | null }) =>
     post<Recording>("/recordings/noisy", body),
+  createProcessed: (body: { selection: Selection; method: MethodConfig; noise: NoiseConfig | null; seed: number; evaluation: EvaluationConfig; name: string | null }) =>
+    post<Recording>("/recordings/processed", body),
   importCsv: (file: File, options: { fs: string; time_unit: string; units: string }) => {
     const form = new FormData();
     form.append("file", file);
@@ -141,6 +143,7 @@ export const api = {
     request<SignalView>(`/recordings/${id}/signal${query({ channel, component, ...range })}`, { signal }),
   segmentUrl: (id: string, start_s: number, end_s: number | null) =>
     `/api/recordings/${id}/export${query({ start_s, end_s })}`,
+  metadataUrl: (id: string) => `/api/recordings/${id}/export/metadata`,
 
   spectrum: (
     body: { selection: Selection; welch_segment_s: number; spectrogram_window_s: number; window: string },

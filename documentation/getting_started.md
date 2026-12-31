@@ -13,7 +13,7 @@ To measure how much a method damages or repairs an ECG, the undamaged ECG must b
 1. **Add a recording.** On *Overview* or *Signal Explorer*, choose *Add recording* and *Synthetic ECG*. Generate at least two recordings with different heart rates and seeds. Synthetic signals are always labelled as such.
 2. **Look at it.** *Signal Explorer* shows the waveform, amplitude spectrum, power spectral density and spectrogram. Drag to zoom, double-click to see the whole recording. The segment you choose here is used in all laboratories.
 3. **Define noise.** In *Noise Laboratory*, combine noise sources and set the signal-to-noise ratio. The page shows the clean signal, every noise component, the result and the SNR that was achieved. *Save to project* keeps the noisy version together with its clean signal and noise.
-4. **Compare methods.** In *Filtering Laboratory*, add up to six methods. Look at the *Error signals* tab as well as the waveforms: a residual shaped like a heartbeat means that the method damages the ECG.
+4. **Compare methods.** In *Filtering Laboratory*, add up to six methods. Look at the *Error signals* tab as well as the waveforms: a residual shaped like a heartbeat means that the method damages the ECG. *Removed* and *Average beat* show the same from other sides. *Apply and save* stores the filtered signal as a new recording with its complete history.
 5. **Run the experiment.** *Experiment Center* takes over the methods. Add your recordings, add noise conditions with *Add one per level*, choose the seeds and run.
 6. **Read the results.** *Results and Comparisons* shows means with confidence intervals, exact values, paired tests, the signals behind every value, and exports.
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..core import FloatArray, IntArray, InvalidParameterError, UnknownComponentError
 from .metrics import METRICS, DcMode, error_signal, waveform_metrics
+from .morphology import SHAPE_METRICS, AverageBeat, compare_average_beats
 from .qrs import DEFAULT_TOLERANCE_MS, compare_beats, detect_qrs
 from .spectral import mean_coherence, power_spectral_density
 
@@ -72,6 +73,8 @@ class EvaluationReport:
     window_s: tuple[float, float]
     beat_counts: dict[str, int] | None
     band_powers: list[dict[str, Any]]
+    #: Average beat of the reference and of the signal under test, if they could be formed.
+    average_beats: tuple[AverageBeat, AverageBeat] | None = None
 
 
 def evaluation_window(n: int, fs: float, edge_exclusion_s: float) -> tuple[int, int]:
@@ -93,8 +96,16 @@ def evaluate(
     reference_kind: ReferenceKind,
     beats: IntArray | None,
     config: EvaluationConfig | None = None,
+    normal_beats: IntArray | None = None,
+    unprocessed: FloatArray | None = None,
+    expected_lag: int = 0,
 ) -> EvaluationReport:
-    """Compute every requested metric that the available ground truth permits."""
+    """Compute every requested metric that the available ground truth permits.
+
+    ``normal_beats`` are averaged to measure single waves; other beats have another shape.
+    ``unprocessed`` is the input of the method, against which an improvement is measured.
+    ``expected_lag`` is the constant delay in samples that the method is known to have.
+    """
     config = config or EvaluationConfig()
     if (reference is None) != (reference_kind == "none"):
         raise InvalidParameterError("The reference signal and its declared kind disagree.")
@@ -104,22 +115,38 @@ def evaluate(
     test_window = test[i0:i1]
     selected = list(config.metrics) if config.metrics is not None else list(METRICS)
     has_beats = beats is not None and bool(np.any((beats >= i0) & (beats < i1)))
+    averages: tuple[AverageBeat, AverageBeat] | None = None
 
     def wanted(*names: str) -> bool:
         return any(name in selected for name in names)
 
     if reference is not None:
         ref_window = reference[i0:i1]
-        values |= waveform_metrics(ref_window, test_window, fs, config.dc_mode)
+        values |= waveform_metrics(ref_window, test_window, fs, config.dc_mode, expected_lag)
         if values["snr_db"] is None:
             unavailable["snr_db"] = "The error is zero, so the SNR is infinite."
         if values["pearson_r"] is None:
             unavailable["pearson_r"] = "The output is constant, so correlation is undefined."
+        _improvement(ref_window, test_window, unprocessed, (i0, i1), config, values, unavailable)
+        _edge_error(reference, test, (i0, i1), config, values, unavailable)
         if wanted("log_spectral_distance_db", "coherence"):
             _spectral_metrics(ref_window, test_window, fs, values, unavailable)
         if has_beats and wanted("qrs_rmse", "non_qrs_rmse", "qrs_amplitude_error_percent"):
             assert beats is not None
             _qrs_shape_metrics(ref_window, test_window, fs, beats - i0, config, values)
+        if has_beats and wanted(*SHAPE_METRICS):
+            inside = None if normal_beats is None else (
+                normal_beats[(normal_beats >= i0) & (normal_beats < i1)] - i0)
+            lag_ms = values["lag_ms"]
+            assert lag_ms is not None
+            outcome = compare_average_beats(ref_window, test_window, fs, inside,
+                                            round(lag_ms * fs / 1e3))
+            if isinstance(outcome, str):
+                unavailable |= dict.fromkeys(SHAPE_METRICS, outcome)
+            else:
+                values |= outcome.values
+                unavailable |= outcome.unavailable
+                averages = outcome.reference, outcome.test
 
     counts: dict[str, int] | None = None
     if has_beats and wanted("qrs_sensitivity", "qrs_ppv", "qrs_f1", "qrs_timing_mae_ms",
@@ -153,7 +180,8 @@ def evaluate(
                 name, reference is not None, has_beats
             )
     bands = band_table(test_window, reference[i0:i1] if reference is not None else None, fs)
-    return EvaluationReport(result, reasons, reference_kind, (i0 / fs, i1 / fs), counts, bands)
+    return EvaluationReport(result, reasons, reference_kind, (i0 / fs, i1 / fs), counts, bands,
+                            averages)
 
 
 def _missing_reason(name: str, has_reference: bool, has_beats: bool) -> str:
@@ -163,6 +191,36 @@ def _missing_reason(name: str, has_reference: bool, has_beats: bool) -> str:
     if "beats" in needs and not has_beats:
         return "Requires beat annotations inside the evaluation window."
     return "Undefined for this signal."
+
+
+def _improvement(reference, test, unprocessed, window, config, values, unavailable) -> None:
+    """Difference of two SNR values. The common signal power cancels."""
+    if unprocessed is None:
+        return
+    before = error_signal(reference, unprocessed[slice(*window)], config.dc_mode)
+    after = error_signal(reference, test, config.dc_mode)
+    power_before, power_after = float(np.sum(before**2)), float(np.sum(after**2))
+    if power_before == 0:
+        unavailable["snr_improvement_db"] = (
+            "The input has no error, so nothing can be improved. Look at the RMSE, which is pure "
+            "distortion here.")
+    elif power_after == 0:
+        unavailable["snr_improvement_db"] = "The error is zero, so the SNR is infinite."
+    else:
+        values["snr_improvement_db"] = 10 * float(np.log10(power_before / power_after))
+
+
+def _edge_error(reference, test, window, config, values, unavailable) -> None:
+    """Error in the excluded ends, with the offset convention of the evaluation window."""
+    i0, i1 = window
+    if i0 == 0:
+        unavailable["edge_rmse"] = "No time at the ends is excluded from the other metrics."
+        return
+    offset = 0.0
+    if config.dc_mode == "remove_mean":
+        offset = float(np.mean(reference[i0:i1]) - np.mean(test[i0:i1]))
+    error = np.concatenate([reference[:i0] - test[:i0], reference[i1:] - test[i1:]]) - offset
+    values["edge_rmse"] = float(np.sqrt(np.mean(error**2)))
 
 
 def _spectral_metrics(reference, test, fs, values, unavailable) -> None:

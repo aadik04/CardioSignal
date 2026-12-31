@@ -50,3 +50,15 @@ export const PROCESSING_CLASS: Record<string, { short: string; long: string }> =
     long: "Transforms the whole segment at once. Not a model of a real-time system.",
   },
 };
+
+/** Readable text for a diagnostic value of any shape. */
+export function describe(value: unknown): string {
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : number(value);
+  if (Array.isArray(value)) {
+    const shown = value.slice(0, 12).map(describe).join(", ");
+    return value.length > 12 ? `${shown}, … (${value.length} values)` : shown;
+  }
+  if (typeof value === "object" && value !== null)
+    return Object.entries(value).map(([name, item]) => `${name}: ${describe(item)}`).join(", ");
+  return value === null ? "automatic" : String(value);
+}

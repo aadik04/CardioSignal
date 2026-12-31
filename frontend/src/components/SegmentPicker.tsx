@@ -9,7 +9,7 @@ export function SegmentPicker() {
   if (!recording || !selection) return null;
   const end = selection.end_s ?? recording.duration_s;
   const channel = recording.channels[selection.channel];
-  const partners = recordings.filter((item) => item.id !== recording.id && !item.has_ground_truth && item.fs === recording.fs && item.n_samples === recording.n_samples);
+  const partners = recordings.filter((item) => item.id !== recording.id && !item.has_ground_truth && !item.is_processed && item.fs === recording.fs && item.n_samples === recording.n_samples);
   return (
     <div className="space-y-3">
       <Select
@@ -40,7 +40,7 @@ export function SegmentPicker() {
           help={`This channel has ${channel.missing_samples.toLocaleString()} missing samples in ${channel.gaps} ${channel.gaps === 1 ? "gap" : "gaps"}. Gaps longer than 50 ms are never filled, and filled values are not measurements.`}
         />
       )}
-      {recording.origin === "measured" && !recording.has_ground_truth && partners.length > 0 && (
+      {recording.origin === "measured" && !recording.has_ground_truth && !recording.is_processed && partners.length > 0 && (
         <Select
           label="Paired clean recording"
           value={selection.paired_reference_id ?? ""}

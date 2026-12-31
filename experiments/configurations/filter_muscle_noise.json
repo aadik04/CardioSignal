@@ -1,0 +1,188 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 66 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 66,
+        "seed": 2
+      }
+    },
+    "Model 74 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 74,
+        "seed": 3
+      }
+    },
+    "Model 82 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 82,
+        "seed": 4
+      }
+    },
+    "Model 90 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 90,
+        "seed": 5
+      }
+    }
+  },
+  "experiment": {
+    "name": "Muscle noise: low-pass and wavelet methods",
+    "description": "Muscle noise covers the frequencies of the QRS complex, so no fixed filter can remove it without cost. Does a method help more than it harms when the noise is strong, and when it is weak? Notch and high-pass filters are left out because they remove only a small part of a broad spectrum. Model signals only: every beat has the same shape, so the results check the methods and say nothing about variability between beats or patients.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 66 bpm"
+      },
+      {
+        "recording_id": "Model 74 bpm"
+      },
+      {
+        "recording_id": "Model 82 bpm"
+      },
+      {
+        "recording_id": "Model 90 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Muscle noise, 3 dB",
+        "target_snr_db": 3,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 12 dB",
+        "target_snr_db": 12,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      },
+      {
+        "label": "Muscle noise, 24 dB",
+        "target_snr_db": 24,
+        "components": [
+          {
+            "type": "emg"
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Butterworth low-pass 25 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 25,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth low-pass 40 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Butterworth low-pass 100 Hz",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 100,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Bessel low-pass 40 Hz",
+        "steps": [
+          {
+            "algorithm": "bessel",
+            "parameters": {
+              "band": "lowpass",
+              "high_hz": 40,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet sym8, SURE, soft",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 5,
+              "threshold_rule": "sure",
+              "shrinkage": "soft"
+            }
+          }
+        ]
+      },
+      {
+        "label": "Wavelet sym8, universal, hard",
+        "steps": [
+          {
+            "algorithm": "wavelet",
+            "parameters": {
+              "wavelet": "sym8",
+              "level": 5,
+              "threshold_rule": "universal",
+              "shrinkage": "hard"
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    }
+  }
+}

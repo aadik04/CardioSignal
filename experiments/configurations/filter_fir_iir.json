@@ -1,0 +1,181 @@
+{
+  "recordings": {
+    "Model 58 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 58,
+        "seed": 1
+      }
+    },
+    "Model 66 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 66,
+        "seed": 2
+      }
+    },
+    "Model 74 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 74,
+        "seed": 3
+      }
+    },
+    "Model 82 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 82,
+        "seed": 4
+      }
+    },
+    "Model 90 bpm": {
+      "synthetic": {
+        "duration_s": 60,
+        "heart_rate_bpm": 90,
+        "seed": 5
+      }
+    }
+  },
+  "experiment": {
+    "name": "FIR and IIR band-pass filters with equal edges",
+    "description": "All filters are applied offline without phase, and their cutoffs are chosen so that the measured -3 dB points lie at 0.5 and 40 Hz at 360 Hz sampling frequency. What remains are the differences in steepness, ripple, ringing and computing time. At another sampling frequency the edges no longer match. Model signals only: every beat has the same shape, so the results check the methods and say nothing about variability between beats or patients.",
+    "recordings": [
+      {
+        "recording_id": "Model 58 bpm"
+      },
+      {
+        "recording_id": "Model 66 bpm"
+      },
+      {
+        "recording_id": "Model 74 bpm"
+      },
+      {
+        "recording_id": "Model 82 bpm"
+      },
+      {
+        "recording_id": "Model 90 bpm"
+      }
+    ],
+    "noise_conditions": [
+      {
+        "label": "Mixed noise, 5 dB",
+        "target_snr_db": 5,
+        "components": [
+          {
+            "type": "baseline_wander"
+          },
+          {
+            "type": "powerline"
+          },
+          {
+            "type": "emg"
+          }
+        ]
+      }
+    ],
+    "include_clean_condition": true,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "methods": [
+      {
+        "label": "No processing",
+        "steps": [
+          {
+            "algorithm": "identity"
+          }
+        ]
+      },
+      {
+        "label": "Butterworth",
+        "steps": [
+          {
+            "algorithm": "butterworth",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.449,
+              "high_hz": 44.1,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Chebyshev I",
+        "steps": [
+          {
+            "algorithm": "chebyshev1",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.57,
+              "high_hz": 35.4,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Chebyshev II",
+        "steps": [
+          {
+            "algorithm": "chebyshev2",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.337,
+              "high_hz": 56.7,
+              "order": 6
+            }
+          }
+        ]
+      },
+      {
+        "label": "Elliptic",
+        "steps": [
+          {
+            "algorithm": "elliptic",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.557,
+              "high_hz": 36.2,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "Bessel",
+        "steps": [
+          {
+            "algorithm": "bessel",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.363,
+              "high_hz": 53.2,
+              "order": 4
+            }
+          }
+        ]
+      },
+      {
+        "label": "FIR, order 2400",
+        "steps": [
+          {
+            "algorithm": "fir",
+            "parameters": {
+              "band": "bandpass",
+              "low_hz": 0.44,
+              "high_hz": 40.1,
+              "order": 2400,
+              "mode": "delay_compensated"
+            }
+          }
+        ]
+      }
+    ],
+    "evaluation": {
+      "edge_exclusion_s": 5
+    }
+  }
+}
